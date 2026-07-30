@@ -1,0 +1,39 @@
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# Xcode
+DerivedData/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# macOS
+.DS_Store
+._*
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.p12
+*.cer
+*.provisionprofile
+*.mobileprovision
+
+# Distribution artifacts
+*.app
+*.dmg
+*.pkg
+*.zip
+*.xcarchive
+*.xcresult
+
+# Editor-local files
+.idea/
+.vscode/
+*~
+*.swp

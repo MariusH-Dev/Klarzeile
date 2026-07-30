@@ -1,0 +1,154 @@
+import AVFoundation
+import Foundation
+
+enum AudioRecorderError: LocalizedError {
+    case microphoneDenied
+    case inputUnavailable
+    case noAudioCaptured
+
+    var errorDescription: String? {
+        switch self {
+        case .microphoneDenied:
+            "Der Mikrofonzugriff wurde nicht erlaubt."
+        case .inputUnavailable:
+            "Es wurde kein verwendbares Mikrofon gefunden."
+        case .noAudioCaptured:
+            "Es wurde kein Audiosignal aufgenommen."
+        }
+    }
+}
+
+struct RecordedAudio: Sendable {
+    let samples: [Float]
+    let duration: TimeInterval
+}
+
+@MainActor
+final class AudioRecorder {
+    var levelHandler: (@MainActor @Sendable (Float) -> Void)?
+
+    private let engine = AVAudioEngine()
+    private let accumulator = SampleAccumulator()
+    private var sourceSampleRate = 0.0
+    private(set) var isRecording = false
+
+    func requestPermission() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized:
+            return true
+        case .notDetermined:
+            return await withCheckedContinuation { continuation in
+                AVCaptureDevice.requestAccess(for: .audio) { granted in
+                    continuation.resume(returning: granted)
+                }
+            }
+        case .denied, .restricted:
+            return false
+        @unknown default:
+            return false
+        }
+    }
+
+    func start() async throws {
+        guard await requestPermission() else {
+            throw AudioRecorderError.microphoneDenied
+        }
+
+        let input = engine.inputNode
+        let format = input.outputFormat(forBus: 0)
+        guard format.sampleRate > 0, format.channelCount > 0 else {
+            throw AudioRecorderError.inputUnavailable
+        }
+
+        accumulator.reset()
+        sourceSampleRate = format.sampleRate
+        let levelHandler = levelHandler
+
+        input.installTap(onBus: 0, bufferSize: 2_048, format: format) { buffer, _ in
+            let level = self.accumulator.append(buffer)
+            guard let levelHandler else { return }
+            Task { @MainActor in
+                levelHandler(level)
+            }
+        }
+
+        do {
+            engine.prepare()
+            try engine.start()
+            isRecording = true
+        } catch {
+            input.removeTap(onBus: 0)
+            engine.reset()
+            throw error
+        }
+    }
+
+    func stop() throws -> RecordedAudio {
+        guard isRecording else {
+            throw AudioRecorderError.noAudioCaptured
+        }
+
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        engine.reset()
+        isRecording = false
+
+        let rawSamples = accumulator.takeSamples()
+        guard !rawSamples.isEmpty else {
+            throw AudioRecorderError.noAudioCaptured
+        }
+
+        let duration = Double(rawSamples.count) / sourceSampleRate
+        let samples = AudioResampler.resample(rawSamples, from: sourceSampleRate)
+        guard !samples.isEmpty else {
+            throw AudioRecorderError.noAudioCaptured
+        }
+
+        return RecordedAudio(samples: samples, duration: duration)
+    }
+}
+
+private final class SampleAccumulator: @unchecked Sendable {
+    private let lock = NSLock()
+    private var samples: [Float] = []
+
+    func reset() {
+        lock.withLock {
+            samples.removeAll(keepingCapacity: true)
+        }
+    }
+
+    func append(_ buffer: AVAudioPCMBuffer) -> Float {
+        guard let channelData = buffer.floatChannelData else { return 0 }
+
+        let frameCount = Int(buffer.frameLength)
+        let channelCount = Int(buffer.format.channelCount)
+        guard frameCount > 0, channelCount > 0 else { return 0 }
+
+        var mono = [Float](repeating: 0, count: frameCount)
+        var squareSum: Float = 0
+
+        for frame in 0..<frameCount {
+            var sample: Float = 0
+            for channel in 0..<channelCount {
+                sample += channelData[channel][frame]
+            }
+            sample /= Float(channelCount)
+            mono[frame] = sample
+            squareSum += sample * sample
+        }
+
+        lock.withLock {
+            samples.append(contentsOf: mono)
+        }
+
+        return min(sqrt(squareSum / Float(frameCount)) * 5, 1)
+    }
+
+    func takeSamples() -> [Float] {
+        lock.withLock {
+            defer { samples.removeAll(keepingCapacity: true) }
+            return samples
+        }
+    }
+}

@@ -1,0 +1,156 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        @Bindable var model = model
+
+        TabView {
+            Tab("Allgemein", systemImage: "gear") {
+                Form {
+                    Section("Diktat") {
+                        Picker("Whisper-Modell", selection: $model.selectedModel) {
+                            ForEach(WhisperModel.allCases) { whisperModel in
+                                VStack(alignment: .leading) {
+                                    Text(whisperModel.title)
+                                    Text(whisperModel.detail)
+                                }
+                                .tag(whisperModel)
+                            }
+                        }
+                        .onChange(of: model.selectedModel) {
+                            model.selectedModelDidChange()
+                        }
+
+                        Picker("Sprache", selection: $model.language) {
+                            ForEach(TranscriptionLanguage.allCases) { language in
+                                Text(language.title).tag(language)
+                            }
+                        }
+
+                        Toggle("Transkript automatisch einfügen", isOn: $model.insertAutomatically)
+                    }
+
+                    Section("Lokale Textverbesserung") {
+                        Toggle("Enhance mit Gemma 4", isOn: $model.enhancementEnabled)
+                        Text("Korrigiert Grammatik, entfernt Füllwörter und übernimmt Selbstkorrekturen. Der Text bleibt auf diesem Mac.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        if model.enhancementEnabled {
+                            EnhancementSettingsStatus()
+                        }
+                    }
+
+                    Section("Kurzbefehl") {
+                        LabeledContent("Aufnahme starten oder beenden") {
+                            Text("⌘ ⇧ Leertaste")
+                                .font(.body.monospaced())
+                        }
+                    }
+
+                    Section("Einrichtung") {
+                        Button("Einrichtungsassistent öffnen", systemImage: "wand.and.sparkles") {
+                            openWindow(id: "onboarding")
+                        }
+                    }
+                }
+                .formStyle(.grouped)
+                .padding()
+            }
+
+            Tab("Datenschutz", systemImage: "hand.raised.fill") {
+                Form {
+                    Section("Berechtigungen") {
+                        PermissionRow(
+                            title: "Mikrofon",
+                            detail: "Für lokale Audioaufnahme",
+                            isGranted: model.hasMicrophonePermission,
+                            action: model.requestMicrophonePermission
+                        )
+                        PermissionRow(
+                            title: "Bedienungshilfen",
+                            detail: "Zum Einfügen in das aktive Textfeld",
+                            isGranted: model.hasAccessibilityPermission,
+                            action: model.requestAccessibilityPermission
+                        )
+                    }
+
+                    Section("Lokale Verarbeitung") {
+                        Label("Kein Konto und keine Telemetrie", systemImage: "person.crop.circle.badge.xmark")
+                        Label("Keine Audioaufnahmen auf der Festplatte", systemImage: "externaldrive.badge.xmark")
+                        Label("Keine Cloud-API", systemImage: "icloud.slash")
+                    }
+                }
+                .formStyle(.grouped)
+                .padding()
+            }
+        }
+        .scenePadding()
+        .frame(width: 520, height: 410)
+        .task {
+            model.refreshPermissions()
+        }
+    }
+}
+
+private struct EnhancementSettingsStatus: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        switch model.enhancementPhase {
+        case .notInstalled:
+            Button("Gemma 4 laden", systemImage: "arrow.down.circle") {
+                model.prepareEnhancementModel()
+            }
+        case let .downloading(progress):
+            LabeledContent("Gemma 4 wird geladen") {
+                ProgressView(value: progress > 0 ? progress : nil)
+                    .frame(width: 120)
+            }
+        case .loading:
+            Label("Gemma 4 wird vorbereitet …", systemImage: "ellipsis.circle")
+                .foregroundStyle(.secondary)
+        case .ready:
+            Label("Gemma 4 ist lokal bereit", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        case .enhancing:
+            Label("Transkript wird verbessert …", systemImage: "sparkles")
+                .foregroundStyle(.teal)
+        case let .failed(message):
+            VStack(alignment: .leading, spacing: 6) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                Button("Erneut versuchen", action: model.prepareEnhancementModel)
+            }
+        }
+    }
+}
+
+private struct PermissionRow: View {
+    let title: String
+    let detail: String
+    let isGranted: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if isGranted {
+                Label("Erlaubt", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(.green)
+            } else {
+                Button("Erlauben", action: action)
+            }
+        }
+    }
+}
