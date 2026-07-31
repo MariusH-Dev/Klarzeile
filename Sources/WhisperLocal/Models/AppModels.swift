@@ -128,6 +128,11 @@ enum AppPhase: Equatable, Sendable {
             false
         }
     }
+
+    static func modelDownloadPhase(for progress: Double) -> AppPhase {
+        let clampedProgress = min(max(progress, 0), 1)
+        return clampedProgress >= 0.999 ? .loadingModel : .downloading(clampedProgress)
+    }
 }
 
 enum EnhancementPhase: Equatable, Sendable {

@@ -58,7 +58,7 @@ struct OnboardingView: View {
         case .welcome:
             true
         case .model:
-            model.isModelInstalled && !model.phase.isBusy
+            model.canContinueAfterModelSetup
         case .enhance:
             !model.enhancementEnabled
                 || model.isEnhancementModelInstalled && model.enhancementPhase == .ready

@@ -62,15 +62,12 @@ final class AudioRecorder {
 
         accumulator.reset()
         sourceSampleRate = format.sampleRate
-        let levelHandler = levelHandler
+        let tapBlock = makeAudioTapBlock(
+            accumulator: accumulator,
+            levelHandler: levelHandler
+        )
 
-        input.installTap(onBus: 0, bufferSize: 2_048, format: format) { buffer, _ in
-            let level = self.accumulator.append(buffer)
-            guard let levelHandler else { return }
-            Task { @MainActor in
-                levelHandler(level)
-            }
-        }
+        input.installTap(onBus: 0, bufferSize: 2_048, format: format, block: tapBlock)
 
         do {
             engine.prepare()
@@ -105,6 +102,24 @@ final class AudioRecorder {
         }
 
         return RecordedAudio(samples: samples, duration: duration)
+    }
+}
+
+// Build the AVAudio callback outside AudioRecorder's MainActor context. A
+// closure created inside the actor-isolated start() method inherits that
+// isolation even when it does not capture `self`; AVFAudio invokes it on a
+// realtime queue and Swift 6 then terminates the process. This global factory
+// guarantees a nonisolated callback while UI updates still hop to MainActor.
+private func makeAudioTapBlock(
+    accumulator: SampleAccumulator,
+    levelHandler: (@MainActor @Sendable (Float) -> Void)?
+) -> AVAudioNodeTapBlock {
+    { buffer, _ in
+        let level = accumulator.append(buffer)
+        guard let levelHandler else { return }
+        Task { @MainActor in
+            levelHandler(level)
+        }
     }
 }
 

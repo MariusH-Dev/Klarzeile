@@ -49,9 +49,11 @@ final class AppModel {
     }
     private(set) var hasMicrophonePermission = false
     private(set) var hasAccessibilityPermission = false
+    private(set) var isModelInstalled: Bool
     private(set) var isEnhancementModelInstalled: Bool
     private(set) var enhancementPhase: EnhancementPhase
     private(set) var lastEnhancementWarning: String?
+    private(set) var lastInsertionWarning: String?
     var audioLevels = Array(repeating: Float.zero, count: 28)
     var transcripts: [Transcript] = []
 
@@ -78,6 +80,7 @@ final class AppModel {
         isEnhancementModelInstalled = enhancementInstalled
         enhancementPhase = enhancementInstalled ? .loading : .notInstalled
         lastEnhancementWarning = nil
+        lastInsertionWarning = nil
 
         audioRecorder = AudioRecorder()
         let initialTranscriptionService = LocalTranscriptionService(defaults: defaults)
@@ -85,7 +88,9 @@ final class AppModel {
         insertionService = TextInsertionService()
         enhancementService = LocalEnhancementService()
         recordingHUD = RecordingHUDController()
-        phase = initialTranscriptionService.isInstalled(initialModel) ? .loadingModel : .needsModel
+        let initialModelInstalled = initialTranscriptionService.isInstalled(initialModel)
+        isModelInstalled = initialModelInstalled
+        phase = initialModelInstalled ? .loadingModel : .needsModel
         refreshPermissions()
 
         audioRecorder.levelHandler = { [weak self] level in
@@ -111,8 +116,8 @@ final class AppModel {
         }
     }
 
-    var isModelInstalled: Bool {
-        transcriptionService.isInstalled(selectedModel)
+    var canContinueAfterModelSetup: Bool {
+        isModelInstalled && phase == .ready
     }
 
     var statusTitle: String {
@@ -161,6 +166,7 @@ final class AppModel {
     }
 
     func selectedModelDidChange() {
+        isModelInstalled = transcriptionService.isInstalled(selectedModel)
         phase = isModelInstalled ? .loadingModel : .needsModel
         guard isModelInstalled else { return }
         Task { [weak self] in
@@ -207,11 +213,13 @@ final class AppModel {
                 try await transcriptionService.download(model) { [weak self] progress in
                     Task { @MainActor in
                         guard let self, self.selectedModel == model else { return }
-                        self.phase = .downloading(progress)
+                        guard case .downloading = self.phase else { return }
+                        self.phase = AppPhase.modelDownloadPhase(for: progress)
                     }
                 }
                 guard selectedModel == model else { return }
-                phase = .ready
+                isModelInstalled = transcriptionService.isInstalled(model)
+                phase = isModelInstalled ? .ready : .failed(LocalTranscriptionError.modelMissing.localizedDescription)
             } catch {
                 phase = .failed(error.localizedDescription)
             }
@@ -257,8 +265,12 @@ final class AppModel {
 
     func copyLatestTranscript() {
         guard let text = transcripts.first?.text else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+        do {
+            try insertionService.copyToPasteboard(text)
+            lastInsertionWarning = nil
+        } catch {
+            lastInsertionWarning = error.localizedDescription
+        }
     }
 
     private func prepareSelectedModel() async {
@@ -274,6 +286,7 @@ final class AppModel {
 
     private func beginRecording() {
         insertionTarget = insertionService.captureTarget()
+        lastInsertionWarning = nil
         audioLevels = Array(repeating: 0, count: audioLevels.count)
 
         Task { [weak self] in
@@ -317,9 +330,7 @@ final class AppModel {
                         transcripts.removeLast(transcripts.count - 10)
                     }
 
-                    if insertAutomatically, target != nil {
-                        _ = try await insertionService.insert(enhanced.text, into: target)
-                    }
+                    await deliverTranscript(enhanced.text, to: target)
                     phase = .ready
                 } catch {
                     phase = .failed(error.localizedDescription)
@@ -327,6 +338,26 @@ final class AppModel {
             }
         } catch {
             phase = .failed(error.localizedDescription)
+        }
+    }
+
+    private func deliverTranscript(_ text: String, to target: TextInsertionTarget?) async {
+        if insertAutomatically {
+            do {
+                _ = try await insertionService.insert(text, into: target)
+                lastInsertionWarning = nil
+            } catch {
+                // insert() writes the transcript to the pasteboard before it
+                // attempts Accessibility delivery, so users never lose text.
+                lastInsertionWarning = "Text wurde ins Clipboard kopiert, konnte aber nicht automatisch eingefügt werden: \(error.localizedDescription)"
+            }
+        } else {
+            do {
+                try insertionService.copyToPasteboard(text)
+                lastInsertionWarning = nil
+            } catch {
+                lastInsertionWarning = error.localizedDescription
+            }
         }
     }
 
