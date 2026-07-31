@@ -49,9 +49,31 @@ struct SettingsView: View {
 
                     Section("Kurzbefehl") {
                         LabeledContent("Aufnahme starten oder beenden") {
-                            Text("⌘ ⇧ Leertaste")
-                                .font(.body.monospaced())
+                            ShortcutRecorder(
+                                shortcut: model.hotKeyShortcut,
+                                onBegin: model.beginHotKeyCapture,
+                                onChange: model.updateHotKeyShortcut,
+                                onCancel: model.cancelHotKeyCapture
+                            )
+                            .frame(width: 210, height: 24)
                         }
+                        Text("Klicke auf den Kurzbefehl und drücke anschließend die gewünschte Kombination. Verwende mindestens ⌘, ⌥ oder ⌃.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        if model.hotKeyShortcut != .default {
+                            Button("Standard wiederherstellen", action: model.resetHotKeyShortcut)
+                        }
+
+                        if let error = model.lastHotKeyError {
+                            Text(error)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
+
+                    Section("Startverhalten") {
+                        LaunchAtLoginSetting()
                     }
 
                     Section("Einrichtung") {
@@ -95,6 +117,7 @@ struct SettingsView: View {
         .frame(width: 520, height: 410)
         .task {
             model.refreshPermissions()
+            model.refreshLaunchAtLoginStatus()
         }
     }
 }

@@ -2,12 +2,14 @@ import AppKit
 import SwiftUI
 
 struct OnboardingReadyPage: View {
+    @Environment(AppModel.self) private var model
+
     var body: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 18) {
             Image(nsImage: NSApplication.shared.applicationIconImage)
                 .resizable()
                 .scaledToFit()
-                .frame(width: 112, height: 112)
+                .frame(width: 96, height: 96)
                 .accessibilityHidden(true)
 
             VStack(spacing: 7) {
@@ -18,23 +20,25 @@ struct OnboardingReadyPage: View {
                     .foregroundStyle(.secondary)
             }
 
-            HStack(spacing: 12) {
-                Text("⌘")
-                Text("⇧")
-                Text("Leertaste")
-            }
+            Text(model.hotKeyShortcut.displayName)
             .font(.title3.monospaced().weight(.semibold))
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
             .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 12))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Befehlstaste, Umschalttaste und Leertaste")
+            .accessibilityLabel(model.hotKeyShortcut.accessibilityDescription)
 
             Text("Drücke den Kurzbefehl einmal zum Starten und erneut zum Beenden. Das Transkript erscheint anschließend direkt im aktiven Textfeld.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 470)
+
+            LaunchAtLoginSetting()
+                .frame(maxWidth: 470)
         }
-        .padding(42)
+        .padding(.horizontal, 42)
+        .padding(.vertical, 24)
+        .task {
+            model.refreshLaunchAtLoginStatus()
+        }
     }
 }

@@ -4,7 +4,7 @@ Klarzeile ist eine native macOS-Menüleisten-App für private Spracheingabe auf 
 
 ## Aktueller Funktionsumfang
 
-- globaler Kurzbefehl `⌘⇧Leertaste` zum Starten und Beenden
+- frei konfigurierbarer globaler Kurzbefehl zum Starten und Beenden
 - schwebendes Aufnahme-HUD mit Live-Wellenform
 - reine In-Memory-Audioaufnahme; es werden keine Audiodateien angelegt
 - lokale Whisper-Transkription über WhisperKit und Core ML
@@ -16,6 +16,7 @@ Klarzeile ist eine native macOS-Menüleisten-App für private Spracheingabe auf 
 - lokaler Verlauf der letzten zehn Diktate nur für die laufende App-Sitzung
 - geführtes Onboarding für Modellwahl, Enhance und Berechtigungen
 - native Einstellungen für Modelle, Sprache und Berechtigungen
+- optionaler automatischer Start bei der macOS-Anmeldung mit Modellvorbereitung
 
 ## Datenschutzgrenze
 
@@ -54,7 +55,8 @@ make test
 2. Optional Gemma 4 Enhance aktivieren und das lokale Modell laden.
 3. Mikrofonzugriff erlauben.
 4. Unter **Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen** den Zugriff erlauben, damit Text in andere Apps eingesetzt werden kann.
-5. Ein Textfeld in einer beliebigen App fokussieren und `⌘⇧Leertaste` drücken.
+5. Optional den Start bei der Anmeldung aktivieren und den globalen Kurzbefehl anpassen.
+6. Ein Textfeld in einer beliebigen App fokussieren und den Kurzbefehl drücken.
 
 ## Sinnvolle nächste Ausbaustufen
 
