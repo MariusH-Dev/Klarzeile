@@ -6,7 +6,10 @@ final class GlobalHotKey: @unchecked Sendable {
     private var eventHandlerReference: EventHandlerRef?
     private let action: @MainActor @Sendable () -> Void
 
-    init(action: @escaping @MainActor @Sendable () -> Void) throws {
+    init(
+        shortcut: HotKeyShortcut,
+        action: @escaping @MainActor @Sendable () -> Void
+    ) throws {
         self.action = action
 
         var eventType = EventTypeSpec(
@@ -38,8 +41,8 @@ final class GlobalHotKey: @unchecked Sendable {
 
         let identifier = EventHotKeyID(signature: 0x574C4F43, id: 1)
         let registrationStatus = RegisterEventHotKey(
-            UInt32(kVK_Space),
-            UInt32(cmdKey | shiftKey),
+            shortcut.keyCode,
+            shortcut.modifiers.carbonValue,
             identifier,
             GetApplicationEventTarget(),
             0,
@@ -50,7 +53,7 @@ final class GlobalHotKey: @unchecked Sendable {
             if let eventHandlerReference {
                 RemoveEventHandler(eventHandlerReference)
             }
-            throw GlobalHotKeyError.registrationFailed(registrationStatus)
+            throw GlobalHotKeyError.registrationFailed(registrationStatus, shortcut)
         }
     }
 
@@ -65,12 +68,13 @@ final class GlobalHotKey: @unchecked Sendable {
 }
 
 enum GlobalHotKeyError: LocalizedError {
-    case registrationFailed(OSStatus)
+    case registrationFailed(OSStatus, HotKeyShortcut? = nil)
 
     var errorDescription: String? {
         switch self {
-        case let .registrationFailed(status):
-            "Der globale Kurzbefehl ⌘⇧Leertaste konnte nicht registriert werden (\(status))."
+        case let .registrationFailed(status, shortcut):
+            let name = shortcut?.displayName ?? "Der globale Kurzbefehl"
+            return "\(name) konnte nicht registriert werden. Möglicherweise wird die Kombination bereits von einer anderen App verwendet (\(status))."
         }
     }
 }

@@ -12,6 +12,7 @@ final class AppModel {
         static let insertAutomatically = "insertAutomatically"
         static let hasCompletedOnboarding = "hasCompletedOnboarding"
         static let enhancementEnabled = "enhancementEnabled"
+        static let hotKeyShortcut = "hotKeyShortcut"
     }
 
     var phase: AppPhase {
@@ -54,6 +55,10 @@ final class AppModel {
     private(set) var enhancementPhase: EnhancementPhase
     private(set) var lastEnhancementWarning: String?
     private(set) var lastInsertionWarning: String?
+    private(set) var hotKeyShortcut: HotKeyShortcut
+    private(set) var lastHotKeyError: String?
+    private(set) var launchAtLoginStatus: LaunchAtLoginStatus
+    private(set) var lastLaunchAtLoginError: String?
     var audioLevels = Array(repeating: Float.zero, count: 28)
     var transcripts: [Transcript] = []
 
@@ -63,6 +68,7 @@ final class AppModel {
     private let insertionService: TextInsertionService
     private let enhancementService: LocalEnhancementService
     private let recordingHUD: RecordingHUDController
+    private let launchAtLoginService: LaunchAtLoginService
     private var hotKey: GlobalHotKey?
     private var insertionTarget: TextInsertionTarget?
 
@@ -76,11 +82,19 @@ final class AppModel {
         insertAutomatically = defaults.object(forKey: DefaultsKey.insertAutomatically) as? Bool ?? true
         hasCompletedOnboarding = defaults.bool(forKey: DefaultsKey.hasCompletedOnboarding)
         enhancementEnabled = defaults.bool(forKey: DefaultsKey.enhancementEnabled)
+        hotKeyShortcut = defaults.data(forKey: DefaultsKey.hotKeyShortcut)
+            .flatMap { try? JSONDecoder().decode(HotKeyShortcut.self, from: $0) }
+            ?? .default
         let enhancementInstalled = LocalEnhancementService.isInstalled(defaults: defaults)
         isEnhancementModelInstalled = enhancementInstalled
         enhancementPhase = enhancementInstalled ? .loading : .notInstalled
         lastEnhancementWarning = nil
         lastInsertionWarning = nil
+        lastHotKeyError = nil
+        let initialLaunchAtLoginService = LaunchAtLoginService()
+        launchAtLoginService = initialLaunchAtLoginService
+        launchAtLoginStatus = initialLaunchAtLoginService.status
+        lastLaunchAtLoginError = nil
 
         audioRecorder = AudioRecorder()
         let initialTranscriptionService = LocalTranscriptionService(defaults: defaults)
@@ -98,11 +112,11 @@ final class AppModel {
         }
 
         do {
-            hotKey = try GlobalHotKey { [weak self] in
+            hotKey = try GlobalHotKey(shortcut: hotKeyShortcut) { [weak self] in
                 self?.toggleRecording()
             }
         } catch {
-            phase = .failed(error.localizedDescription)
+            lastHotKeyError = error.localizedDescription
         }
 
         if transcriptionService.isInstalled(selectedModel) {
@@ -118,6 +132,10 @@ final class AppModel {
 
     var canContinueAfterModelSetup: Bool {
         isModelInstalled && phase == .ready
+    }
+
+    var launchAtLoginEnabled: Bool {
+        launchAtLoginStatus.isRequested
     }
 
     var statusTitle: String {
@@ -140,9 +158,9 @@ final class AppModel {
         case .loadingModel:
             "Core ML optimiert das Modell für diesen Mac."
         case .ready:
-            "Drücke ⌘⇧Leertaste oder starte hier."
+            "Drücke \(hotKeyShortcut.displayName) oder starte hier."
         case .recording:
-            "Drücke erneut ⌘⇧Leertaste, um die Aufnahme zu beenden."
+            "Drücke erneut \(hotKeyShortcut.displayName), um die Aufnahme zu beenden."
         case .transcribing:
             "Audio bleibt im Arbeitsspeicher und wird lokal verarbeitet."
         case .enhancing:
@@ -187,6 +205,74 @@ final class AppModel {
     func refreshPermissions() {
         hasMicrophonePermission = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
         hasAccessibilityPermission = insertionService.isAccessibilityTrusted
+    }
+
+    func updateHotKeyShortcut(_ shortcut: HotKeyShortcut) {
+        guard shortcut.isValid else {
+            restoreCurrentHotKey()
+            return
+        }
+
+        let previousShortcut = hotKeyShortcut
+        hotKey = nil
+
+        do {
+            hotKey = try makeHotKey(for: shortcut)
+            hotKeyShortcut = shortcut
+            if let data = try? JSONEncoder().encode(shortcut) {
+                defaults.set(data, forKey: DefaultsKey.hotKeyShortcut)
+            }
+            lastHotKeyError = nil
+        } catch {
+            lastHotKeyError = error.localizedDescription
+            hotKey = try? makeHotKey(for: previousShortcut)
+        }
+    }
+
+    func beginHotKeyCapture() {
+        hotKey = nil
+    }
+
+    func cancelHotKeyCapture() {
+        restoreCurrentHotKey()
+    }
+
+    func resetHotKeyShortcut() {
+        updateHotKeyShortcut(.default)
+    }
+
+    func refreshLaunchAtLoginStatus() {
+        launchAtLoginStatus = launchAtLoginService.status
+    }
+
+    func setLaunchAtLoginEnabled(_ isEnabled: Bool) {
+        do {
+            try launchAtLoginService.setEnabled(isEnabled)
+            lastLaunchAtLoginError = nil
+        } catch {
+            lastLaunchAtLoginError = error.localizedDescription
+        }
+        refreshLaunchAtLoginStatus()
+    }
+
+    func openLoginItemSettings() {
+        launchAtLoginService.openSystemSettings()
+    }
+
+    private func makeHotKey(for shortcut: HotKeyShortcut) throws -> GlobalHotKey {
+        try GlobalHotKey(shortcut: shortcut) { [weak self] in
+            self?.toggleRecording()
+        }
+    }
+
+    private func restoreCurrentHotKey() {
+        guard hotKey == nil else { return }
+        do {
+            hotKey = try makeHotKey(for: hotKeyShortcut)
+            lastHotKeyError = nil
+        } catch {
+            lastHotKeyError = error.localizedDescription
+        }
     }
 
     func toggleRecording() {
