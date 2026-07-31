@@ -31,6 +31,9 @@ struct SettingsView: View {
                         }
 
                         Toggle("Transkript automatisch einfügen", isOn: $model.insertAutomatically)
+                        Text("Jedes fertige Transkript wird zusätzlich ins Clipboard kopiert.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
 
                     Section("Lokale Textverbesserung") {

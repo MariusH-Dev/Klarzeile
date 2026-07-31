@@ -30,6 +30,12 @@ struct MenuBarView: View {
                     .foregroundStyle(.orange)
             }
 
+            if let warning = model.lastInsertionWarning {
+                Label(warning, systemImage: "clipboard")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
+
             Divider()
             FooterView()
         }

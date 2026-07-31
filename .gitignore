@@ -37,3 +37,6 @@ xcuserdata/
 .vscode/
 *~
 *.swp
+
+# Local project notes
+.planning/

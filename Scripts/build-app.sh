@@ -53,5 +53,36 @@ for bundle in "$build_root"/*.bundle(N); do
     /bin/cp -R "$bundle" "$app_root/Contents/Resources/"
 done
 
-/usr/bin/codesign --force --deep --sign - "$app_root"
+licenses_root="$app_root/Contents/Resources/ThirdPartyLicenses"
+/bin/mkdir -p "$licenses_root"
+for checkout in "$project_root"/.build/checkouts/*(/N); do
+    checkout_name="${checkout:t}"
+    for notice in "$checkout"/LICENSE*(N) "$checkout"/NOTICE*(N) "$checkout"/COPYING*(N); do
+        /bin/cp "$notice" "$licenses_root/$checkout_name-${notice:t}"
+    done
+done
+
+signing_identity="${KLARZEILE_SIGNING_IDENTITY:-}"
+if [[ -z "$signing_identity" ]]; then
+    signing_identity="$(
+        /usr/bin/security find-identity -v -p codesigning \
+            | /usr/bin/sed -n 's/.*"\(Apple Development:.*\)"/\1/p' \
+            | /usr/bin/head -n 1
+    )"
+fi
+
+if [[ -z "$signing_identity" ]]; then
+    signing_identity="-"
+    echo "No Apple Development identity found; using an ad-hoc signature." >&2
+    echo "Accessibility must be granted again after every rebuilt binary." >&2
+else
+    echo "Signing Klarzeile with: $signing_identity" >&2
+fi
+
+codesign_arguments=(--force --deep --sign "$signing_identity")
+if [[ "$signing_identity" == "Developer ID Application:"* ]]; then
+    codesign_arguments+=(--options runtime --timestamp)
+fi
+
+/usr/bin/codesign "${codesign_arguments[@]}" "$app_root"
 echo "$app_root"

@@ -41,13 +41,20 @@ struct OnboardingModelPage: View {
                     .monospacedDigit()
             }
         } else if case .loadingModel = model.phase {
-            HStack(spacing: 8) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Das Modell wird für diesen Mac vorbereitet …")
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Download abgeschlossen – Modell wird vorbereitet …")
+                        .fontWeight(.medium)
+                }
+                Text("Klarzeile verarbeitet und optimiert jetzt die Modelldateien für diesen Mac. Das kann einige Minuten dauern. Bitte lass die App geöffnet.")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
-            .font(.callout)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Download abgeschlossen. Das Modell wird vorbereitet. Dieser Vorgang kann einige Minuten dauern.")
         } else if model.isModelInstalled {
             Label("Modell ist lokal installiert und einsatzbereit", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)

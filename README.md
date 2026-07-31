@@ -8,8 +8,8 @@ Klarzeile ist eine native macOS-Menüleisten-App für private Spracheingabe auf 
 - schwebendes Aufnahme-HUD mit Live-Wellenform
 - reine In-Memory-Audioaufnahme; es werden keine Audiodateien angelegt
 - lokale Whisper-Transkription über WhisperKit und Core ML
-- direkte Texteinfügung über die macOS Accessibility API
-- Clipboard-Fallback mit Wiederherstellung des vorherigen Clipboard-Inhalts
+- automatische Texteinfügung über die macOS-Bedienungshilfen
+- jedes fertige Transkript bleibt zusätzlich im Clipboard verfügbar
 - Tiny, Small und Large v3 Turbo als auswählbare Modelle
 - optionales lokales Enhance mit Gemma 4 E2B: Grammatik, Füllwörter und Selbstkorrekturen
 - automatische Spracherkennung sowie Deutsch, Englisch, Französisch und Spanisch
@@ -38,7 +38,7 @@ make app
 open .build/Klarzeile.app
 ```
 
-Der Build erzeugt eine lokal signierte App unter `.build/Klarzeile.app`. Für eine öffentliche Verteilung sind anschließend eine Developer-ID-Signatur und Notarisierung erforderlich.
+Der Build erzeugt eine lokal signierte App unter `.build/Klarzeile.app`. Wenn im Schlüsselbund eine Apple-Development-Identität vorhanden ist, wird sie automatisch verwendet, damit die Bedienungshilfen-Freigabe auch nach erneuten Builds gültig bleibt. Alternativ kann die Identität über `KLARZEILE_SIGNING_IDENTITY` gesetzt werden; ohne passende Identität fällt der Build auf eine ad-hoc-Signatur zurück. Für eine öffentliche Verteilung sind weiterhin eine Developer-ID-Signatur und Notarisierung erforderlich.
 
 Klarzeile wird absichtlich über `xcodebuild` paketiert: Nur Xcode kompiliert die von MLX benötigten Metal-Shader und legt sie im App-Bundle ab. Ein reines `swift build` erzeugt zwar ein Binary, aber kein vollständig lauffähiges Gemma-Enhance.
 
