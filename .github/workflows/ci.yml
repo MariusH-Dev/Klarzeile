@@ -76,7 +76,7 @@ jobs:
           git diff --exit-code -- Package.resolved
           for app in .build/Klarzeile.app .build/store/Klarzeile.app; do
             plutil -lint "$app/Contents/Info.plist"
-            lipo -verify_arch arm64 "$app/Contents/MacOS/Klarzeile"
+            test "$(lipo -archs "$app/Contents/MacOS/Klarzeile")" = arm64
             test -s "$app/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
             codesign --verify --deep --strict --verbose=2 "$app"
           done
