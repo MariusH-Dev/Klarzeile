@@ -20,9 +20,18 @@ final class AppModel {
             recordingHUD.update(for: phase, shortcut: hotKeyShortcut.displayName)
         }
     }
-    private(set) var selectedModel: WhisperModel {
-        didSet {
-            defaults.set(selectedModel.rawValue, forKey: DefaultsKey.selectedModel)
+    private var currentModel: WhisperModel
+    var selectedModel: WhisperModel {
+        get { currentModel }
+        set {
+            guard !phase.isBusy, newValue != currentModel else { return }
+            currentModel = newValue
+            defaults.set(newValue.rawValue, forKey: DefaultsKey.selectedModel)
+            isModelInstalled = transcriptionService.isInstalled(newValue)
+            phase = isModelInstalled ? .loadingModel : .needsModel
+            if isModelInstalled {
+                Task { [weak self] in await self?.prepareSelectedModel() }
+            }
         }
     }
     var language: TranscriptionLanguage {
@@ -72,7 +81,7 @@ final class AppModel {
         self.defaults = defaults
         let initialModel = defaults.string(forKey: DefaultsKey.selectedModel)
             .flatMap(WhisperModel.init(rawValue:)) ?? .small
-        selectedModel = initialModel
+        currentModel = initialModel
         language = defaults.string(forKey: DefaultsKey.language)
             .flatMap(TranscriptionLanguage.init(rawValue:)) ?? .german
         insertAutomatically = TextInsertionService.supportsAutomaticInsertion
@@ -174,17 +183,6 @@ final class AppModel {
         case .failed: "exclamationmark.triangle.fill"
         case .needsModel: "arrow.down.circle"
         case .ready: "waveform"
-        }
-    }
-
-    func selectModel(_ model: WhisperModel) {
-        guard !phase.isBusy, selectedModel != model else { return }
-        selectedModel = model
-        isModelInstalled = transcriptionService.isInstalled(selectedModel)
-        phase = isModelInstalled ? .loadingModel : .needsModel
-        guard isModelInstalled else { return }
-        Task { [weak self] in
-            await self?.prepareSelectedModel()
         }
     }
 

@@ -18,7 +18,7 @@ struct OnboardingModelPage: View {
                         model: option,
                         isSelected: model.selectedModel == option
                     ) {
-                        model.selectModel(option)
+                        model.selectedModel = option
                     }
                     .disabled(model.phase.isBusy)
                 }

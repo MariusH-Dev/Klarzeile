@@ -11,10 +11,7 @@ struct SettingsView: View {
             Tab("Allgemein", systemImage: "gear") {
                 Form {
                     Section("Diktat") {
-                        Picker("Whisper-Modell", selection: Binding(
-                            get: { model.selectedModel },
-                            set: model.selectModel
-                        )) {
+                        Picker("Whisper-Modell", selection: $model.selectedModel) {
                             ForEach(WhisperModel.allCases) { whisperModel in
                                 VStack(alignment: .leading) {
                                     Text(whisperModel.title)
