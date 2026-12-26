@@ -3,12 +3,15 @@ import WhisperKit
 
 enum LocalTranscriptionError: LocalizedError {
     case modelMissing
+    case invalidTokenizer
     case emptyTranscript
 
     var errorDescription: String? {
         switch self {
         case .modelMissing:
             "Das ausgewählte Whisper-Modell ist noch nicht lokal installiert."
+        case .invalidTokenizer:
+            "Die Sprachdaten sind beschädigt. Bitte lade das Whisper-Modell erneut."
         case .emptyTranscript:
             "In der Aufnahme wurde keine Sprache erkannt."
         }
@@ -22,38 +25,42 @@ final class LocalTranscriptionService {
     private var whisperKit: WhisperKit?
     private var loadedModel: WhisperModel?
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, modelsDirectory: URL? = nil) {
         self.defaults = defaults
-
-        let applicationSupport = try? FileManager.default.url(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask,
-            appropriateFor: nil,
-            create: true
-        )
-        modelsDirectory = (applicationSupport ?? FileManager.default.temporaryDirectory)
+        self.modelsDirectory = modelsDirectory ?? URL.applicationSupportDirectory
             .appending(path: "Klarzeile/Models", directoryHint: .isDirectory)
 
         try? FileManager.default.createDirectory(
-            at: modelsDirectory,
+            at: self.modelsDirectory,
             withIntermediateDirectories: true
         )
     }
 
     func isInstalled(_ model: WhisperModel) -> Bool {
-        guard let path = defaults.string(forKey: modelPathKey(model)) else { return false }
-        return FileManager.default.fileExists(atPath: path)
+        installation(for: model) != nil
     }
 
     func prepare(_ model: WhisperModel) async throws {
         guard loadedModel != model || whisperKit == nil else { return }
-        guard let path = defaults.string(forKey: modelPathKey(model)),
-              FileManager.default.fileExists(atPath: path) else {
+        guard let installed = installation(for: model) else {
             throw LocalTranscriptionError.modelMissing
         }
+        // WhisperKit falls back to the Hub on tokenizer parse errors even with
+        // download: false. Reject broken local data before automatic preparation.
+        do {
+            _ = try await AutoTokenizerWrapper.from(modelFolder: installed.tokenizer)
+        } catch {
+            throw LocalTranscriptionError.invalidTokenizer
+        }
+        try await load(model, from: installed.folder)
+    }
 
+    private func load(_ model: WhisperModel, from folder: URL) async throws {
+        // Release the previous Core ML models before allocating their replacements.
+        whisperKit = nil
+        loadedModel = nil
         whisperKit = try await WhisperKit(
-            modelFolder: path,
+            modelFolder: folder.path,
             tokenizerFolder: modelsDirectory,
             verbose: false,
             prewarm: true,
@@ -74,10 +81,9 @@ final class LocalTranscriptionService {
             progress(downloadProgress.fractionCompleted)
         }
 
+        // The tokenizer may still need downloading during the first load.
+        try await load(model, from: modelURL)
         defaults.set(modelURL.path, forKey: modelPathKey(model))
-        whisperKit = nil
-        loadedModel = nil
-        try await prepare(model)
     }
 
     func transcribe(
@@ -108,6 +114,35 @@ final class LocalTranscriptionService {
             throw LocalTranscriptionError.emptyTranscript
         }
         return text
+    }
+
+    private func installation(for model: WhisperModel) -> (folder: URL, tokenizer: URL)? {
+        guard let path = defaults.string(forKey: modelPathKey(model)) else { return nil }
+        let folder = URL(filePath: path, directoryHint: .isDirectory)
+        let files = FileManager.default
+        for component in ["MelSpectrogram", "AudioEncoder", "TextDecoder"] {
+            let url = ModelUtilities.detectModelURL(inFolder: folder, named: component)
+            guard files.isReadableFile(atPath: url.path) else { return nil }
+            if url.pathExtension == "mlmodelc" {
+                guard let entries = try? files.contentsOfDirectory(atPath: url.path),
+                      !entries.isEmpty else { return nil }
+            }
+        }
+
+        // Match WhisperKit's search order, including tokenizers bundled in the model.
+        let variant = model == .largeTurbo ? "large-v3" : model.rawValue
+        let repo = HubApiWrapper.Repo(id: "openai/whisper-\(variant)")
+        let candidates = [
+            HubApiWrapper(downloadBase: modelsDirectory).localRepoLocation(repo),
+            modelsDirectory,
+            folder,
+            HubApiWrapper(downloadBase: folder).localRepoLocation(repo)
+        ]
+        guard let tokenizer = candidates.first(where: {
+            files.fileExists(atPath: $0.appending(path: "tokenizer.json").path)
+        }), files.isReadableFile(atPath: tokenizer.appending(path: "tokenizer_config.json").path)
+        else { return nil }
+        return (folder, tokenizer)
     }
 
     private func modelPathKey(_ model: WhisperModel) -> String {

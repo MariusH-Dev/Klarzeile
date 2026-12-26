@@ -61,7 +61,7 @@ struct OnboardingEnhancementPage: View {
 
     @ViewBuilder
     private var enhancementStatus: some View {
-        switch model.enhancementPhase {
+        switch model.enhancement.phase {
         case let .downloading(progress):
             VStack(spacing: 7) {
                 ProgressView(value: progress > 0 ? progress : nil)
@@ -90,12 +90,12 @@ struct OnboardingEnhancementPage: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
-                downloadButton(title: "Erneut versuchen")
+                downloadButton(title: "Download erneut prüfen")
             }
         case .notInstalled:
             VStack(spacing: 7) {
                 downloadButton(title: "Gemma 4 einmalig laden")
-                Text("Etwa 1,3 GB Download · danach kein Internet erforderlich")
+                Text("Etwa 3,5 GB Download · danach kein Internet erforderlich")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -104,7 +104,7 @@ struct OnboardingEnhancementPage: View {
 
     private func downloadButton(title: String) -> some View {
         Button(title, systemImage: "arrow.down.circle.fill") {
-            model.prepareEnhancementModel()
+            model.enhancement.prepare(allowDownload: true)
         }
         .buttonStyle(.borderedProminent)
         .controlSize(.large)

@@ -32,8 +32,8 @@ struct OnboardingWelcomePage: View {
                 )
                 OnboardingBenefitView(
                     title: "Überall",
-                    detail: "Text landet im aktiven Feld.",
-                    systemImage: "text.cursor"
+                    detail: "Text in der Zwischenablage.",
+                    systemImage: "doc.on.clipboard"
                 )
             }
         }

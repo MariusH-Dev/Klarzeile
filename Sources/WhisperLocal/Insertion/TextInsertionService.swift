@@ -1,11 +1,18 @@
 import AppKit
+#if !KLARZEILE_STORE
 import ApplicationServices
-import Foundation
 import OSLog
+#endif
 
-struct TextInsertionTarget: @unchecked Sendable {
-    fileprivate let element: AXUIElement
-    fileprivate let processIdentifier: pid_t
+struct TextInsertionTarget: Equatable, @unchecked Sendable {
+    #if !KLARZEILE_STORE
+    let element: AXUIElement
+    let processIdentifier: pid_t
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.processIdentifier == rhs.processIdentifier && CFEqual(lhs.element, rhs.element)
+    }
+    #endif
 }
 
 enum TextInsertionResult: Sendable {
@@ -16,6 +23,7 @@ enum TextInsertionResult: Sendable {
 enum TextInsertionError: LocalizedError {
     case accessibilityPermissionMissing
     case noFocusedTextField
+    case clipboardFailed
     case insertionFailed
 
     var errorDescription: String? {
@@ -24,6 +32,8 @@ enum TextInsertionError: LocalizedError {
             "Bitte erlaube Klarzeile die Bedienungshilfen, damit Text in andere Apps eingefügt werden kann."
         case .noFocusedTextField:
             "Beim Start der Aufnahme war kein Textfeld ausgewählt."
+        case .clipboardFailed:
+            "Kopieren fehlgeschlagen. Du findest das Diktat im Menü von Klarzeile."
         case .insertionFailed:
             "Der Text konnte nicht in die Ziel-App eingefügt werden."
         }
@@ -32,11 +42,38 @@ enum TextInsertionError: LocalizedError {
 
 @MainActor
 final class TextInsertionService {
+    private let pasteboard: NSPasteboard
+
+    func copyToPasteboard(_ text: String) throws {
+        pasteboard.prepareForNewContents(with: .currentHostOnly)
+        guard pasteboard.setString(text, forType: .string) else {
+            throw TextInsertionError.clipboardFailed
+        }
+    }
+
+    #if KLARZEILE_STORE
+    // Sandboxed builds never observe external apps or invoke Accessibility APIs.
+    static let supportsAutomaticInsertion = false
+    var isAccessibilityTrusted: Bool { false }
+
+    init(pasteboard: NSPasteboard = .general) {
+        self.pasteboard = pasteboard
+    }
+
+    @discardableResult
+    func requestAccessibilityPermission() -> Bool { false }
+    func captureTarget() -> TextInsertionTarget? { nil }
+
+    func insert(_ text: String, into target: TextInsertionTarget?) async throws -> TextInsertionResult {
+        try copyToPasteboard(text)
+        return .pasteboard
+    }
+    #else
+    static let supportsAutomaticInsertion = true
     private let logger = Logger(
         subsystem: "dev.marius.klarzeile",
         category: "TextInsertion"
     )
-    private let pasteboard: NSPasteboard
     private let workspace: NSWorkspace
     private var activationObserver: WorkspaceObserverToken?
     private var lastExternalProcessIdentifier: pid_t?
@@ -108,13 +145,6 @@ final class TextInsertionService {
         return target
     }
 
-    func copyToPasteboard(_ text: String) throws {
-        pasteboard.clearContents()
-        guard pasteboard.setString(text, forType: .string) else {
-            throw TextInsertionError.insertionFailed
-        }
-    }
-
     func insert(_ text: String, into target: TextInsertionTarget?) async throws -> TextInsertionResult {
         // Every completed transcript remains available to the user, even when
         // Accessibility insertion is unavailable or a target app rejects it.
@@ -132,13 +162,11 @@ final class TextInsertionService {
         // AXSelectedText can return success for web-backed editors without
         // changing their visible content. A real Command-V is the reliable
         // cross-app path and still preserves the transcript in the clipboard.
-        return try await pasteUsingKeyboard(text, into: target)
+        return try await pasteUsingKeyboard(into: target)
     }
 
-    private func pasteUsingKeyboard(
-        _: String,
-        into target: TextInsertionTarget
-    ) async throws -> TextInsertionResult {
+    private func pasteUsingKeyboard(into target: TextInsertionTarget) async throws -> TextInsertionResult {
+        let changeCount = pasteboard.changeCount
         guard let app = NSRunningApplication(processIdentifier: target.processIdentifier) else {
             logger.error("Keyboard paste failed: target PID \(target.processIdentifier) is no longer running")
             throw TextInsertionError.insertionFailed
@@ -146,19 +174,16 @@ final class TextInsertionService {
 
         // activate() can report false while macOS is still completing the
         // activation, so wait briefly for the observed app state as well.
-        let didActivate = app.activate()
-        logger.notice("Target activation for PID \(target.processIdentifier): \(didActivate)")
-        for _ in 0..<10 where !app.isActive {
-            try? await Task.sleep(for: .milliseconds(50))
+        if !app.isActive {
+            guard workspace.frontmostApplication?.processIdentifier == getpid() else {
+                throw TextInsertionError.insertionFailed
+            }
+            app.activate()
         }
-        let currentElement = focusedTarget(for: target.processIdentifier)?.element ?? target.element
-        let focusStatus = AXUIElementSetAttributeValue(
-            currentElement,
-            kAXFocusedAttribute as CFString,
-            kCFBooleanTrue
-        )
-        logger.notice("Target focus status \(focusStatus.rawValue) for PID \(target.processIdentifier)")
-        try? await Task.sleep(for: .milliseconds(80))
+        for _ in 0..<10 where !app.isActive {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await Task.sleep(for: .milliseconds(80))
 
         guard let source = CGEventSource(stateID: .hidSystemState),
               let keyDown = CGEvent(keyboardEventSource: source, virtualKey: 9, keyDown: true),
@@ -169,9 +194,15 @@ final class TextInsertionService {
 
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
-        logger.notice("Posted global Command-V for PID \(target.processIdentifier)")
+
+        // Never redirect a private transcript to an app or field that gained
+        // focus during transcription, or paste a new clipboard item.
+        guard app.isActive, focusedSystemTarget() == target,
+              pasteboard.changeCount == changeCount else {
+            throw TextInsertionError.insertionFailed
+        }
+        keyDown.postToPid(target.processIdentifier)
+        keyUp.postToPid(target.processIdentifier)
 
         try? await Task.sleep(for: .milliseconds(180))
         return .pasteboard
@@ -193,7 +224,8 @@ final class TextInsertionService {
             kAXFocusedUIElementAttribute as CFString,
             &value
         )
-        guard status == .success, let value else { return nil }
+        guard status == .success, let value,
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
 
         let element = value as! AXUIElement
         var processIdentifier: pid_t = 0
@@ -213,8 +245,10 @@ final class TextInsertionService {
         }
         lastExternalProcessIdentifier = application.processIdentifier
     }
+    #endif
 }
 
+#if !KLARZEILE_STORE
 private final class WorkspaceObserverToken: @unchecked Sendable {
     private let center: NotificationCenter
     private let observer: NSObjectProtocol
@@ -228,3 +262,4 @@ private final class WorkspaceObserverToken: @unchecked Sendable {
         center.removeObserver(observer)
     }
 }
+#endif

@@ -24,8 +24,8 @@ final class GlobalHotKey: @unchecked Sendable {
                 let hotKey = Unmanaged<GlobalHotKey>
                     .fromOpaque(userData)
                     .takeUnretainedValue()
-                Task { @MainActor in
-                    hotKey.action()
+                Task { @MainActor [weak hotKey] in
+                    hotKey?.action()
                 }
                 return noErr
             },
@@ -50,9 +50,7 @@ final class GlobalHotKey: @unchecked Sendable {
         )
 
         guard registrationStatus == noErr else {
-            if let eventHandlerReference {
-                RemoveEventHandler(eventHandlerReference)
-            }
+            // All properties are initialized, so deinit removes the handler on throw.
             throw GlobalHotKeyError.registrationFailed(registrationStatus, shortcut)
         }
     }

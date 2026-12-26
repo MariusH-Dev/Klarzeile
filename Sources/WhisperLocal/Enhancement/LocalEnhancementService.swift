@@ -19,46 +19,57 @@ enum LocalEnhancementError: LocalizedError {
     }
 }
 
-actor LocalEnhancementService {
-    static let modelIdentifier = "mlx-community/gemma-4-e2b-it-4bit"
-    static let installedDefaultsKey = "gemma4ModelInstalled"
-
-    private let hubClient: HubClient
+actor LocalEnhancementService: EnhancementService {
+    // Keep the expected snapshot layout and the tested weights in sync.
+    private static let revision = "238767527555cb75a05732a84dff5d6ba0dd6809"
+    private let cache: HubCache
     private var modelContainer: ModelContainer?
 
-    init() {
-        let applicationSupport = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        )[0]
-        let cacheDirectory = applicationSupport
-            .appending(path: "Klarzeile/Models/Gemma4", directoryHint: .isDirectory)
-
-        hubClient = HubClient(cache: HubCache(cacheDirectory: cacheDirectory))
+    init(cacheDirectory: URL = URL.applicationSupportDirectory
+        .appending(path: "Klarzeile/Models/Gemma4", directoryHint: .isDirectory)) {
+        cache = HubCache(cacheDirectory: cacheDirectory)
     }
 
-    nonisolated static func isInstalled(defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: installedDefaultsKey)
+    nonisolated var isInstalled: Bool { localDirectory != nil }
+
+    // Treat missing files and dangling snapshot symlinks as an incomplete install.
+    // A previous launch's UserDefaults flag cannot establish readiness.
+    private nonisolated var localDirectory: URL? {
+        guard let repo = Repo.ID(rawValue: LLMRegistry.gemma4_e2b_it_4bit.name) else { return nil }
+        // Earlier versions downloaded main. Reuse an existing complete snapshot offline.
+        let legacy = cache.resolveRevision(repo: repo, kind: .model, ref: "main")
+        let files = ["config.json", "model.safetensors", "tokenizer.json", "tokenizer_config.json", "chat_template.jinja"]
+        for revision in [Self.revision, legacy].compactMap({ $0 }) {
+            guard let directory = try? cache.snapshotPath(repo: repo, kind: .model, commitHash: revision)
+            else { continue }
+            if files.allSatisfy({ FileManager.default.isReadableFile(atPath: directory.appending(path: $0).path) }) {
+                return directory
+            }
+        }
+        return nil
     }
 
     func prepare(
+        allowDownload: Bool,
         progressHandler: @Sendable @escaping (Double) -> Void = { _ in }
     ) async throws {
-        guard modelContainer == nil else {
-            progressHandler(1)
-            return
-        }
+        guard modelContainer == nil else { return }
 
-        let container = try await LLMModelFactory.shared.loadContainer(
+        var configuration = LLMRegistry.gemma4_e2b_it_4bit
+        if allowDownload {
+            configuration.id = .id(configuration.name, revision: Self.revision)
+        } else {
+            guard let directory = localDirectory else { throw LocalEnhancementError.modelNotPrepared }
+            // MLX resolves .directory without contacting the Hub. Keep Gemma's stop tokens.
+            configuration.id = .directory(directory)
+        }
+        let hubClient = HubClient(host: HubClient.defaultHost, bearerToken: nil, cache: cache)
+        modelContainer = try await LLMModelFactory.shared.loadContainer(
             from: #hubDownloader(hubClient),
             using: #huggingFaceTokenizerLoader(),
-            configuration: LLMRegistry.gemma4_e2b_it_4bit,
-            progressHandler: { progress in
-                progressHandler(progress.fractionCompleted)
-            }
+            configuration: configuration,
+            progressHandler: { progress in progressHandler(progress.fractionCompleted) }
         )
-
-        modelContainer = container
     }
 
     func enhance(_ transcript: String) async throws -> String {
@@ -78,9 +89,22 @@ actor LocalEnhancementService {
             )
         )
 
-        let output = try await session.respond(
-            to: TranscriptEnhancementPrompt.userPrompt(for: transcript)
-        )
+        let stream = session.streamDetails(to: TranscriptEnhancementPrompt.userPrompt(for: transcript))
+        var output = ""
+        var finished = false
+        for try await event in stream {
+            switch event {
+            case .chunk(let text):
+                output += text
+            case .info(let completion):
+                // Never paste a partial dictation after hitting the token limit.
+                guard case .stop = completion.stopReason else { throw LocalEnhancementError.invalidOutput }
+                finished = true
+            case .toolCall:
+                throw LocalEnhancementError.invalidOutput
+            }
+        }
+        guard finished else { throw LocalEnhancementError.invalidOutput }
         return try TranscriptEnhancementPrompt.sanitizedOutput(output, comparedTo: transcript)
     }
 }

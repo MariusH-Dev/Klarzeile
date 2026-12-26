@@ -18,7 +18,7 @@ struct OnboardingModelPage: View {
                         model: option,
                         isSelected: model.selectedModel == option
                     ) {
-                        model.selectModel(option)
+                        model.selectedModel = option
                     }
                     .disabled(model.phase.isBusy)
                 }
@@ -55,10 +55,18 @@ struct OnboardingModelPage: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Download abgeschlossen. Das Modell wird vorbereitet. Dieser Vorgang kann einige Minuten dauern.")
-        } else if model.isModelInstalled {
+        } else if case .failed(let message) = model.phase {
+            VStack(spacing: 7) {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                Button("Modell erneut laden", action: model.downloadSelectedModel)
+            }
+        } else if model.canContinueAfterModelSetup {
             Label("Modell ist lokal installiert und einsatzbereit", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
-        } else {
+        } else if !model.phase.isBusy {
             VStack(spacing: 7) {
                 Button("Modell einmalig laden", systemImage: "arrow.down.circle.fill") {
                     model.downloadSelectedModel()

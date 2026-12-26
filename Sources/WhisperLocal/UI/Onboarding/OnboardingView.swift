@@ -60,10 +60,9 @@ struct OnboardingView: View {
         case .model:
             model.canContinueAfterModelSetup
         case .enhance:
-            !model.enhancementEnabled
-                || model.isEnhancementModelInstalled && model.enhancementPhase == .ready
+            !model.enhancementEnabled || model.enhancement.phase == .ready
         case .permissions:
-            model.hasMicrophonePermission && model.hasAccessibilityPermission
+            model.hasMicrophonePermission && (!model.insertAutomatically || model.hasAccessibilityPermission)
         case .ready:
             true
         }
