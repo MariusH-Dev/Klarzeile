@@ -11,7 +11,10 @@ struct SettingsView: View {
             Tab("Allgemein", systemImage: "gear") {
                 Form {
                     Section("Diktat") {
-                        Picker("Whisper-Modell", selection: $model.selectedModel) {
+                        Picker("Whisper-Modell", selection: Binding(
+                            get: { model.selectedModel },
+                            set: model.selectModel
+                        )) {
                             ForEach(WhisperModel.allCases) { whisperModel in
                                 VStack(alignment: .leading) {
                                     Text(whisperModel.title)
@@ -20,9 +23,7 @@ struct SettingsView: View {
                                 .tag(whisperModel)
                             }
                         }
-                        .onChange(of: model.selectedModel) {
-                            model.selectedModelDidChange()
-                        }
+                        .disabled(model.phase.isBusy)
 
                         Picker("Sprache", selection: $model.language) {
                             ForEach(TranscriptionLanguage.allCases) { language in
@@ -30,8 +31,10 @@ struct SettingsView: View {
                             }
                         }
 
-                        Toggle("Transkript automatisch einfügen", isOn: $model.insertAutomatically)
-                        Text("Jedes fertige Transkript wird zusätzlich ins Clipboard kopiert.")
+                        if TextInsertionService.supportsAutomaticInsertion {
+                            Toggle("Transkript automatisch einfügen", isOn: $model.insertAutomatically)
+                        }
+                        Text("Jedes fertige Transkript ersetzt den Inhalt der Zwischenablage. Mit ⌘V kannst du es einfügen.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -95,18 +98,26 @@ struct SettingsView: View {
                             isGranted: model.hasMicrophonePermission,
                             action: model.requestMicrophonePermission
                         )
-                        PermissionRow(
-                            title: "Bedienungshilfen",
-                            detail: "Zum Einfügen in das aktive Textfeld",
-                            isGranted: model.hasAccessibilityPermission,
-                            action: model.requestAccessibilityPermission
-                        )
+                        if TextInsertionService.supportsAutomaticInsertion {
+                            PermissionRow(
+                                title: "Bedienungshilfen",
+                                detail: "Zum Einfügen in das aktive Textfeld",
+                                isGranted: model.hasAccessibilityPermission,
+                                action: model.requestAccessibilityPermission
+                            )
+                        }
                     }
 
                     Section("Lokale Verarbeitung") {
                         Label("Kein Konto und keine Telemetrie", systemImage: "person.crop.circle.badge.xmark")
                         Label("Keine Audioaufnahmen auf der Festplatte", systemImage: "externaldrive.badge.xmark")
                         Label("Keine Cloud-API", systemImage: "icloud.slash")
+                        Text("Klarzeile kopiert Texte nur auf diesem Mac. Andere Apps auf dem Mac können auf die Zwischenablage zugreifen.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        if let url = URL(string: "https://github.com/MariusH-Dev/Klarzeile/blob/main/PRIVACY.md") {
+                            Link("Datenschutzerklärung", destination: url)
+                        }
                     }
                 }
                 .formStyle(.grouped)
@@ -126,10 +137,10 @@ private struct EnhancementSettingsStatus: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
-        switch model.enhancementPhase {
+        switch model.enhancement.phase {
         case .notInstalled:
             Button("Gemma 4 laden", systemImage: "arrow.down.circle") {
-                model.prepareEnhancementModel()
+                model.enhancement.prepare(allowDownload: true)
             }
         case let .downloading(progress):
             LabeledContent("Gemma 4 wird geladen") {
@@ -150,7 +161,9 @@ private struct EnhancementSettingsStatus: View {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.orange)
-                Button("Erneut versuchen", action: model.prepareEnhancementModel)
+                Button("Download erneut prüfen") {
+                    model.enhancement.prepare(allowDownload: true)
+                }
             }
         }
     }

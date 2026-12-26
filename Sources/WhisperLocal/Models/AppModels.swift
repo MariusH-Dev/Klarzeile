@@ -114,6 +114,7 @@ enum AppPhase: Equatable, Sendable {
     case needsModel
     case loadingModel
     case ready
+    case startingRecording
     case recording
     case transcribing
     case enhancing
@@ -122,7 +123,7 @@ enum AppPhase: Equatable, Sendable {
 
     var isBusy: Bool {
         switch self {
-        case .loadingModel, .recording, .transcribing, .enhancing, .downloading:
+        case .loadingModel, .startingRecording, .recording, .transcribing, .enhancing, .downloading:
             true
         case .needsModel, .ready, .failed:
             false
@@ -130,7 +131,7 @@ enum AppPhase: Equatable, Sendable {
     }
 
     static func modelDownloadPhase(for progress: Double) -> AppPhase {
-        let clampedProgress = min(max(progress, 0), 1)
+        let clampedProgress = progress.isFinite ? min(max(progress, 0), 1) : 0
         return clampedProgress >= 0.999 ? .loadingModel : .downloading(clampedProgress)
     }
 }

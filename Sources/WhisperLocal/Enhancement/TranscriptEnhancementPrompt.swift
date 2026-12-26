@@ -24,7 +24,10 @@ enum TranscriptEnhancementPrompt {
     static func sanitizedOutput(_ output: String, comparedTo original: String) throws -> String {
         var result = output.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if result.hasPrefix("```") && result.hasSuffix("```") {
+        if result.hasPrefix("```") {
+            guard result.count >= 6, result.hasSuffix("```") else {
+                throw LocalEnhancementError.invalidOutput
+            }
             result.removeFirst(3)
             result.removeLast(3)
             result = result.trimmingCharacters(in: .whitespacesAndNewlines)

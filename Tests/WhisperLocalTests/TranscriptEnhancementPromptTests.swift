@@ -27,6 +27,13 @@ struct TranscriptEnhancementPromptTests {
         #expect(quoted == "Hallo Welt.")
     }
 
+    @Test("Incomplete code fences fail safely", arguments: ["```", "````", "`````", "```text"])
+    func rejectsIncompleteFences(_ output: String) {
+        #expect(throws: LocalEnhancementError.self) {
+            try TranscriptEnhancementPrompt.sanitizedOutput(output, comparedTo: "Diktat")
+        }
+    }
+
     @Test("Empty model output is rejected")
     func rejectsEmptyOutput() {
         #expect(throws: LocalEnhancementError.self) {

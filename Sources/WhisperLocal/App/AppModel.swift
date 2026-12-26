@@ -15,12 +15,12 @@ final class AppModel {
         static let hotKeyShortcut = "hotKeyShortcut"
     }
 
-    var phase: AppPhase {
+    private(set) var phase: AppPhase {
         didSet {
-            recordingHUD.update(for: phase)
+            recordingHUD.update(for: phase, shortcut: hotKeyShortcut.displayName)
         }
     }
-    var selectedModel: WhisperModel {
+    private(set) var selectedModel: WhisperModel {
         didSet {
             defaults.set(selectedModel.rawValue, forKey: DefaultsKey.selectedModel)
         }
@@ -40,20 +40,17 @@ final class AppModel {
             defaults.set(hasCompletedOnboarding, forKey: DefaultsKey.hasCompletedOnboarding)
         }
     }
+    let enhancement: EnhancementController
     var enhancementEnabled: Bool {
-        didSet {
-            defaults.set(enhancementEnabled, forKey: DefaultsKey.enhancementEnabled)
-            if enhancementEnabled, isEnhancementModelInstalled, enhancementPhase != .ready {
-                prepareEnhancementModel()
-            }
+        get { enhancement.enabled }
+        set {
+            defaults.set(newValue, forKey: DefaultsKey.enhancementEnabled)
+            enhancement.enabled = newValue
         }
     }
     private(set) var hasMicrophonePermission = false
     private(set) var hasAccessibilityPermission = false
     private(set) var isModelInstalled: Bool
-    private(set) var isEnhancementModelInstalled: Bool
-    private(set) var enhancementPhase: EnhancementPhase
-    private(set) var lastEnhancementWarning: String?
     private(set) var lastInsertionWarning: String?
     private(set) var hotKeyShortcut: HotKeyShortcut
     private(set) var lastHotKeyError: String?
@@ -66,7 +63,6 @@ final class AppModel {
     private let audioRecorder: AudioRecorder
     private let transcriptionService: LocalTranscriptionService
     private let insertionService: TextInsertionService
-    private let enhancementService: LocalEnhancementService
     private let recordingHUD: RecordingHUDController
     private let launchAtLoginService: LaunchAtLoginService
     private var hotKey: GlobalHotKey?
@@ -79,16 +75,16 @@ final class AppModel {
         selectedModel = initialModel
         language = defaults.string(forKey: DefaultsKey.language)
             .flatMap(TranscriptionLanguage.init(rawValue:)) ?? .german
-        insertAutomatically = defaults.object(forKey: DefaultsKey.insertAutomatically) as? Bool ?? true
+        insertAutomatically = TextInsertionService.supportsAutomaticInsertion
+            && (defaults.object(forKey: DefaultsKey.insertAutomatically) as? Bool ?? true)
         hasCompletedOnboarding = defaults.bool(forKey: DefaultsKey.hasCompletedOnboarding)
-        enhancementEnabled = defaults.bool(forKey: DefaultsKey.enhancementEnabled)
+        enhancement = EnhancementController(
+            service: LocalEnhancementService(),
+            enabled: defaults.bool(forKey: DefaultsKey.enhancementEnabled)
+        )
         hotKeyShortcut = defaults.data(forKey: DefaultsKey.hotKeyShortcut)
             .flatMap { try? JSONDecoder().decode(HotKeyShortcut.self, from: $0) }
             ?? .default
-        let enhancementInstalled = LocalEnhancementService.isInstalled(defaults: defaults)
-        isEnhancementModelInstalled = enhancementInstalled
-        enhancementPhase = enhancementInstalled ? .loading : .notInstalled
-        lastEnhancementWarning = nil
         lastInsertionWarning = nil
         lastHotKeyError = nil
         let initialLaunchAtLoginService = LaunchAtLoginService()
@@ -100,7 +96,6 @@ final class AppModel {
         let initialTranscriptionService = LocalTranscriptionService(defaults: defaults)
         transcriptionService = initialTranscriptionService
         insertionService = TextInsertionService()
-        enhancementService = LocalEnhancementService()
         recordingHUD = RecordingHUDController()
         let initialModelInstalled = initialTranscriptionService.isInstalled(initialModel)
         isModelInstalled = initialModelInstalled
@@ -119,14 +114,10 @@ final class AppModel {
             lastHotKeyError = error.localizedDescription
         }
 
-        if transcriptionService.isInstalled(selectedModel) {
+        if initialModelInstalled {
             Task { [weak self] in
                 await self?.prepareSelectedModel()
             }
-        }
-
-        if enhancementEnabled, enhancementInstalled {
-            prepareEnhancementModel()
         }
     }
 
@@ -143,6 +134,7 @@ final class AppModel {
         case .needsModel: "Modell erforderlich"
         case .loadingModel: "Modell wird vorbereitet …"
         case .ready: "Bereit"
+        case .startingRecording: "Mikrofon wird gestartet …"
         case .recording: "Ich höre zu …"
         case .transcribing: "Wird transkribiert …"
         case .enhancing: "Transkript wird bereinigt …"
@@ -159,6 +151,8 @@ final class AppModel {
             "Core ML optimiert das Modell für diesen Mac."
         case .ready:
             "Drücke \(hotKeyShortcut.displayName) oder starte hier."
+        case .startingRecording:
+            "Prüfe bei Bedarf die Mikrofonfreigabe."
         case .recording:
             "Drücke erneut \(hotKeyShortcut.displayName), um die Aufnahme zu beenden."
         case .transcribing:
@@ -175,7 +169,7 @@ final class AppModel {
     var statusSymbol: String {
         switch phase {
         case .recording: "waveform.circle.fill"
-        case .transcribing, .loadingModel, .downloading: "ellipsis.circle"
+        case .startingRecording, .transcribing, .loadingModel, .downloading: "ellipsis.circle"
         case .enhancing: "sparkles"
         case .failed: "exclamationmark.triangle.fill"
         case .needsModel: "arrow.down.circle"
@@ -183,19 +177,15 @@ final class AppModel {
         }
     }
 
-    func selectedModelDidChange() {
+    func selectModel(_ model: WhisperModel) {
+        guard !phase.isBusy, selectedModel != model else { return }
+        selectedModel = model
         isModelInstalled = transcriptionService.isInstalled(selectedModel)
         phase = isModelInstalled ? .loadingModel : .needsModel
         guard isModelInstalled else { return }
         Task { [weak self] in
             await self?.prepareSelectedModel()
         }
-    }
-
-    func selectModel(_ model: WhisperModel) {
-        guard selectedModel != model else { return }
-        selectedModel = model
-        selectedModelDidChange()
     }
 
     func completeOnboarding() {
@@ -282,8 +272,13 @@ final class AppModel {
         case .recording:
             finishRecording()
         case .failed:
-            phase = isModelInstalled ? .ready : .needsModel
-        case .needsModel, .loadingModel, .transcribing, .enhancing, .downloading:
+            guard isModelInstalled else {
+                phase = .needsModel
+                return
+            }
+            phase = .loadingModel
+            Task { [weak self] in await self?.prepareSelectedModel() }
+        case .needsModel, .loadingModel, .startingRecording, .transcribing, .enhancing, .downloading:
             break
         }
     }
@@ -312,31 +307,6 @@ final class AppModel {
         }
     }
 
-    func prepareEnhancementModel() {
-        guard !enhancementPhase.isBusy else { return }
-
-        enhancementPhase = isEnhancementModelInstalled ? .loading : .downloading(0)
-        Task { [weak self] in
-            guard let self else { return }
-            do {
-                try await enhancementService.prepare { [weak self] progress in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        if case .downloading = self.enhancementPhase {
-                            self.enhancementPhase = .downloading(progress)
-                        }
-                    }
-                }
-                isEnhancementModelInstalled = true
-                defaults.set(true, forKey: LocalEnhancementService.installedDefaultsKey)
-                enhancementPhase = .ready
-                lastEnhancementWarning = nil
-            } catch {
-                enhancementPhase = .failed(error.localizedDescription)
-            }
-        }
-    }
-
     func requestMicrophonePermission() {
         Task { [weak self] in
             guard let self else { return }
@@ -349,8 +319,7 @@ final class AppModel {
         refreshPermissions()
     }
 
-    func copyLatestTranscript() {
-        guard let text = transcripts.first?.text else { return }
+    func copyTranscript(_ text: String) {
         do {
             try insertionService.copyToPasteboard(text)
             lastInsertionWarning = nil
@@ -364,14 +333,14 @@ final class AppModel {
             try await transcriptionService.prepare(selectedModel)
             phase = .ready
         } catch {
-            phase = transcriptionService.isInstalled(selectedModel)
-                ? .failed(error.localizedDescription)
-                : .needsModel
+            isModelInstalled = false
+            phase = .failed(error.localizedDescription)
         }
     }
 
     private func beginRecording() {
-        insertionTarget = insertionService.captureTarget()
+        phase = .startingRecording
+        insertionTarget = insertAutomatically ? insertionService.captureTarget() : nil
         lastInsertionWarning = nil
         audioLevels = Array(repeating: 0, count: audioLevels.count)
 
@@ -403,7 +372,8 @@ final class AppModel {
                         model: model,
                         language: selectedLanguage
                     )
-                    let enhanced = await enhancedTranscriptIfNeeded(rawText)
+                    if enhancement.enabled { phase = .enhancing }
+                    let enhanced = await enhancement.enhance(rawText)
                     transcripts.insert(
                         Transcript(
                             text: enhanced.text,
@@ -432,9 +402,9 @@ final class AppModel {
             do {
                 _ = try await insertionService.insert(text, into: target)
                 lastInsertionWarning = nil
+            } catch TextInsertionError.clipboardFailed {
+                lastInsertionWarning = TextInsertionError.clipboardFailed.localizedDescription
             } catch {
-                // insert() writes the transcript to the pasteboard before it
-                // attempts Accessibility delivery, so users never lose text.
                 lastInsertionWarning = "Text wurde ins Clipboard kopiert, konnte aber nicht automatisch eingefügt werden: \(error.localizedDescription)"
             }
         } else {
@@ -444,32 +414,6 @@ final class AppModel {
             } catch {
                 lastInsertionWarning = error.localizedDescription
             }
-        }
-    }
-
-    private func enhancedTranscriptIfNeeded(_ transcript: String) async -> (
-        text: String,
-        originalText: String?
-    ) {
-        guard enhancementEnabled else {
-            return (transcript, nil)
-        }
-        guard isEnhancementModelInstalled, enhancementPhase == .ready else {
-            lastEnhancementWarning = "Gemma 4 war nicht bereit; das unbearbeitete Transkript wurde verwendet."
-            return (transcript, nil)
-        }
-
-        phase = .enhancing
-        enhancementPhase = .enhancing
-        do {
-            let result = try await enhancementService.enhance(transcript)
-            enhancementPhase = .ready
-            lastEnhancementWarning = nil
-            return (result, transcript)
-        } catch {
-            enhancementPhase = .failed(error.localizedDescription)
-            lastEnhancementWarning = "Enhance fehlgeschlagen; das unbearbeitete Transkript wurde verwendet."
-            return (transcript, nil)
         }
     }
 

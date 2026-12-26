@@ -1,69 +1,47 @@
 # Klarzeile
 
-Klarzeile ist eine native macOS-Menüleisten-App für private Spracheingabe auf Apple-Silicon-Macs. **Saubere Transkripte. Auf deinem Mac.** Audio und Transkripte werden lokal verarbeitet und direkt in das aktive Textfeld eingefügt.
+[![CI](https://github.com/MariusH-Dev/Klarzeile/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MariusH-Dev/Klarzeile/actions/workflows/ci.yml)
 
-## Aktueller Funktionsumfang
+Klarzeile ist eine Menüleisten-App für lokale Spracheingabe auf Apple-Silicon-Macs. Starte die Aufnahme mit **⇧⌘Leertaste**, sprich deinen Text und drücke die Kombination erneut. Whisper transkribiert das Diktat. Optional korrigiert Gemma 4 E2B Grammatik, Füllwörter und Selbstkorrekturen.
 
-- frei konfigurierbarer globaler Kurzbefehl zum Starten und Beenden
-- schwebendes Aufnahme-HUD mit Live-Wellenform
-- reine In-Memory-Audioaufnahme; es werden keine Audiodateien angelegt
-- lokale Whisper-Transkription über WhisperKit und Core ML
-- automatische Texteinfügung über die macOS-Bedienungshilfen
-- jedes fertige Transkript bleibt zusätzlich im Clipboard verfügbar
-- Tiny, Small und Large v3 Turbo als auswählbare Modelle
-- optionales lokales Enhance mit Gemma 4 E2B: Grammatik, Füllwörter und Selbstkorrekturen
-- automatische Spracherkennung sowie Deutsch, Englisch, Französisch und Spanisch
-- lokaler Verlauf der letzten zehn Diktate nur für die laufende App-Sitzung
-- geführtes Onboarding für Modellwahl, Enhance und Berechtigungen
-- native Einstellungen für Modelle, Sprache und Berechtigungen
-- optionaler automatischer Start bei der macOS-Anmeldung mit Modellvorbereitung
+| Funktion | Direktversion | Mac-App-Store-Build |
+| --- | --- | --- |
+| Lokale Transkription und Textverbesserung | Ja | Ja |
+| Kopie in die lokale Zwischenablage | Ja | Ja |
+| Einfügen in das aktive Feld | Optional per Bedienungshilfen | Manuell mit ⌘V |
+| App Sandbox | Aus | An |
 
-## Datenschutzgrenze
-
-Klarzeile enthält keine Accounts, Telemetrie, Analytics oder Cloud-API. Audio wird ausschließlich im Arbeitsspeicher verarbeitet.
-
-Eine Netzwerkverbindung wird nur benötigt, wenn der Benutzer in der App ausdrücklich ein Whisper- oder Gemma-Modell einmalig lädt. Die Modelle werden anschließend unter `~/Library/Application Support/Klarzeile/Models` gespeichert. Aufnahme, Transkription, Textverbesserung und Einfügen erfolgen ohne Cloud-API.
-
-## Voraussetzungen
-
-- Apple Silicon (`arm64`)
-- macOS 15 oder neuer
-- Xcode 26 oder neuer
-- Xcodes Metal Toolchain (einmalig mit `xcodebuild -downloadComponent MetalToolchain` installieren)
-- 16 GB Arbeitsspeicher empfohlen, wenn Gemma 4 Enhance genutzt wird
+Die Store-Variante ist für Tests vorgesehen. [Hinweise zur Einreichung](STORE.md) und [CI und Direktverteilung](RELEASING.md) beschreiben die separaten Schritte für die Veröffentlichung.
 
 ## Bauen und starten
 
+Vorausgesetzt werden macOS 15 oder neuer, Apple Silicon, vollständiges Xcode mit Swift 6.3 oder neuer und die Metal-Toolchain. Bei Bedarf installierst du diese einmalig mit `xcodebuild -downloadComponent MetalToolchain`. Für Gemma empfehlen wir 16 GB Arbeitsspeicher.
+
 ```bash
+make test
 make app
 open .build/Klarzeile.app
 ```
 
-Der Build erzeugt eine lokal signierte App unter `.build/Klarzeile.app`. Wenn im Schlüsselbund eine Apple-Development-Identität vorhanden ist, wird sie automatisch verwendet, damit die Bedienungshilfen-Freigabe auch nach erneuten Builds gültig bleibt. Alternativ kann die Identität über `KLARZEILE_SIGNING_IDENTITY` gesetzt werden; ohne passende Identität fällt der Build auf eine ad-hoc-Signatur zurück. Für eine öffentliche Verteilung sind weiterhin eine Developer-ID-Signatur und Notarisierung erforderlich.
+Für die Sandbox-Variante verwende `make store` und öffne `.build/store/Klarzeile.app`. Starte jeweils nur eine Variante. Beide verwenden dieselbe Bundle-ID und denselben Standardkurzbefehl.
 
-Klarzeile wird absichtlich über `xcodebuild` paketiert: Nur Xcode kompiliert die von MLX benötigten Metal-Shader und legt sie im App-Bundle ab. Ein reines `swift build` erzeugt zwar ein Binary, aber kein vollständig lauffähiges Gemma-Enhance.
+Das Build-Skript verpackt die MLX-Metal-Shader und Lizenztexte im App-Bundle. Es nutzt eine lokale Apple-Development-Identität, sofern vorhanden. Mit `KLARZEILE_SIGNING_IDENTITY=- make app` wählst du eine Ad-hoc-Signatur. Dann musst du nach einem Neubau eventuell die Bedienungshilfen erneut freigeben.
 
-Tests:
+## Einrichten
 
-```bash
-make test
-```
+1. Wähle Whisper Tiny, Small oder Large v3 Turbo aus und lade das Modell. Die Sprache kann automatisch erkannt oder auf Deutsch, Englisch, Französisch oder Spanisch festgelegt werden.
+2. Aktiviere bei Bedarf Enhance und lade Gemma 4 einmalig herunter (ca. 3,5 GB). Den Download startest du ausdrücklich. Ein installiertes Modell lädt nach dem Neustart lokal. Das erste Diktat wartet bei Bedarf auf diese Vorbereitung. Während des Downloads oder bei einem Fehler bleibt das Original erhalten.
+3. Erlaube den Mikrofonzugriff. Für automatisches Einfügen in der Direktversion erlaube zusätzlich die Bedienungshilfen unter **Systemeinstellungen → Datenschutz & Sicherheit**.
+4. Passe bei Bedarf den Kurzbefehl und den Start bei der Anmeldung in den Einstellungen an. Den letzten Text kannst du über die Menüleiste erneut kopieren.
 
-## Erster Start
+## Datenschutz
 
-1. Im Einrichtungsassistenten ein Whisper-Modell auswählen und einmalig laden.
-2. Optional Gemma 4 Enhance aktivieren und das lokale Modell laden.
-3. Mikrofonzugriff erlauben.
-4. Unter **Systemeinstellungen → Datenschutz & Sicherheit → Bedienungshilfen** den Zugriff erlauben, damit Text in andere Apps eingesetzt werden kann.
-5. Optional den Start bei der Anmeldung aktivieren und den globalen Kurzbefehl anpassen.
-6. Ein Textfeld in einer beliebigen App fokussieren und den Kurzbefehl drücken.
+Klarzeile verarbeitet Audio im Arbeitsspeicher und hält bis zu zehn Diktate pro Sitzung vor. Die App überträgt keine Diktate an einen KI-Dienst. Für die Modelldownloads benötigt sie Internet. Jedes Diktat ersetzt den Inhalt der Zwischenablage auf diesem Mac. Andere lokale Apps können diesen Inhalt lesen. Details zu Speicherorten und zum Löschen stehen in der [Datenschutzerklärung](PRIVACY.md).
 
-## Sinnvolle nächste Ausbaustufen
+## Tests und Sicherheit
 
-- benutzerdefiniertes Wörterbuch und Snippet-Erweiterung
-- frei konfigurierbarer globaler Hotkey
-- Start bei Anmeldung
-- Modellverwaltung mit Größen- und Speicheranzeige
-- signiertes DMG, Sparkle-Updates und Notarisierung
+`make test` benötigt keine Sprachmodelle. Mit `make test-gemma` kannst du nach der Installation von Gemma in der Direktversion einen echten Kaltstart mit zwei kurzen Testdiktaten prüfen. Dieser Test lädt kein Modell herunter.
 
-WhisperKit wird als Swift-Package-Abhängigkeit aus dem offiziellen Open-Source-Repository von Argmax eingebunden.
+Für Änderungen an `main` sind ein aktueller Pull Request und die erfolgreichen Prüfungen **Gitleaks** und **macOS** erforderlich. [Sicherheitsprobleme vertraulich melden](SECURITY.md).
+
+© 2026 Klarzeile. Alle Rechte vorbehalten. Für die eingebundenen Abhängigkeiten gelten die jeweiligen Lizenzen.

@@ -6,6 +6,7 @@ import SwiftUI
 @MainActor
 private final class RecordingHUDState {
     var phase: AppPhase = .ready
+    var shortcut = ""
     var levels = Array(repeating: Float.zero, count: 24)
 }
 
@@ -14,12 +15,13 @@ final class RecordingHUDController {
     private let state = RecordingHUDState()
     private var panel: NSPanel?
 
-    func update(for phase: AppPhase) {
+    func update(for phase: AppPhase, shortcut: String) {
+        state.shortcut = shortcut
         state.phase = phase
         switch phase {
         case .recording, .transcribing, .enhancing:
             show()
-        case .needsModel, .loadingModel, .ready, .downloading, .failed:
+        case .needsModel, .startingRecording, .loadingModel, .ready, .downloading, .failed:
             hide()
         }
     }
@@ -102,7 +104,9 @@ private struct RecordingHUDView: View {
                 }
             }
             Spacer(minLength: 0)
-            Text("⌘⇧Space")
+            Text(state.shortcut)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
                 .font(.caption2.monospaced())
                 .foregroundStyle(.secondary)
         }

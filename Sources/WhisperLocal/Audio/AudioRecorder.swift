@@ -28,9 +28,9 @@ final class AudioRecorder {
     var levelHandler: (@MainActor @Sendable (Float) -> Void)?
 
     private let engine = AVAudioEngine()
-    private let accumulator = SampleAccumulator()
+    private var accumulator: SampleAccumulator?
     private var sourceSampleRate = 0.0
-    private(set) var isRecording = false
+    var isRecording: Bool { accumulator != nil }
 
     func requestPermission() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -53,6 +53,8 @@ final class AudioRecorder {
         guard await requestPermission() else {
             throw AudioRecorderError.microphoneDenied
         }
+        // A second hotkey press may have arrived while permission was pending.
+        guard !isRecording else { return }
 
         let input = engine.inputNode
         let format = input.outputFormat(forBus: 0)
@@ -60,7 +62,8 @@ final class AudioRecorder {
             throw AudioRecorderError.inputUnavailable
         }
 
-        accumulator.reset()
+        // A late tap callback must never append to a subsequent dictation.
+        let accumulator = SampleAccumulator()
         sourceSampleRate = format.sampleRate
         let tapBlock = makeAudioTapBlock(
             accumulator: accumulator,
@@ -72,7 +75,7 @@ final class AudioRecorder {
         do {
             engine.prepare()
             try engine.start()
-            isRecording = true
+            self.accumulator = accumulator
         } catch {
             input.removeTap(onBus: 0)
             engine.reset()
@@ -81,14 +84,14 @@ final class AudioRecorder {
     }
 
     func stop() throws -> RecordedAudio {
-        guard isRecording else {
+        guard let accumulator else {
             throw AudioRecorderError.noAudioCaptured
         }
 
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
         engine.reset()
-        isRecording = false
+        self.accumulator = nil
 
         let rawSamples = accumulator.takeSamples()
         guard !rawSamples.isEmpty else {
@@ -123,21 +126,16 @@ private func makeAudioTapBlock(
     }
 }
 
-private final class SampleAccumulator: @unchecked Sendable {
+final class SampleAccumulator: @unchecked Sendable {
     private let lock = NSLock()
     private var samples: [Float] = []
-
-    func reset() {
-        lock.withLock {
-            samples.removeAll(keepingCapacity: true)
-        }
-    }
 
     func append(_ buffer: AVAudioPCMBuffer) -> Float {
         guard let channelData = buffer.floatChannelData else { return 0 }
 
         let frameCount = Int(buffer.frameLength)
         let channelCount = Int(buffer.format.channelCount)
+        let stride = buffer.stride
         guard frameCount > 0, channelCount > 0 else { return 0 }
 
         var mono = [Float](repeating: 0, count: frameCount)
@@ -146,7 +144,7 @@ private final class SampleAccumulator: @unchecked Sendable {
         for frame in 0..<frameCount {
             var sample: Float = 0
             for channel in 0..<channelCount {
-                sample += channelData[channel][frame]
+                sample += channelData[channel][frame * stride]
             }
             sample /= Float(channelCount)
             mono[frame] = sample
@@ -162,7 +160,7 @@ private final class SampleAccumulator: @unchecked Sendable {
 
     func takeSamples() -> [Float] {
         lock.withLock {
-            defer { samples.removeAll(keepingCapacity: true) }
+            defer { samples = [] }
             return samples
         }
     }

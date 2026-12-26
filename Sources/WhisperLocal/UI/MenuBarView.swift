@@ -24,7 +24,7 @@ struct MenuBarView: View {
                 LatestTranscriptCard(transcript: transcript)
             }
 
-            if let warning = model.lastEnhancementWarning {
+            if let warning = model.enhancement.warning {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
                     .foregroundStyle(.orange)
@@ -109,7 +109,7 @@ private struct StatusCard: View {
         case .failed: .orange
         case .ready: .teal
         case .enhancing: .teal
-        case .needsModel, .loadingModel, .transcribing, .downloading: .secondary
+        case .needsModel, .startingRecording, .loadingModel, .transcribing, .downloading: .secondary
         }
     }
 }
@@ -126,7 +126,6 @@ private struct PrimaryActionButton: View {
         .tint(actionTint)
         .frame(maxWidth: .infinity)
         .disabled(isDisabled)
-        .keyboardShortcut(.space, modifiers: [.command, .shift])
     }
 
     private var actionTitle: String {
@@ -153,7 +152,7 @@ private struct PrimaryActionButton: View {
     private var isDisabled: Bool {
         switch model.phase {
         case .ready, .recording, .failed: false
-        case .needsModel, .loadingModel, .transcribing, .enhancing, .downloading: true
+        case .needsModel, .startingRecording, .loadingModel, .transcribing, .enhancing, .downloading: true
         }
     }
 }
@@ -225,8 +224,15 @@ private struct LatestTranscriptCard: View {
                 .lineLimit(4)
                 .textSelection(.enabled)
 
-            Button("Text kopieren", systemImage: "doc.on.doc") {
-                model.copyLatestTranscript()
+            HStack(spacing: 16) {
+                Button("Text kopieren", systemImage: "doc.on.doc") {
+                    model.copyTranscript(transcript.text)
+                }
+                if let original = transcript.originalText {
+                    Button("Original kopieren") {
+                        model.copyTranscript(original)
+                    }
+                }
             }
             .buttonStyle(.borderless)
             .font(.caption)

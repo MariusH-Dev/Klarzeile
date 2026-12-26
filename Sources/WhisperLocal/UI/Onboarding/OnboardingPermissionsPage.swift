@@ -5,11 +5,13 @@ struct OnboardingPermissionsPage: View {
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        VStack(spacing: 24) {
+        @Bindable var model = model
+
+        VStack(spacing: 18) {
             VStack(spacing: 6) {
-                Text("Zwei Berechtigungen, volle Kontrolle")
+                Text("Zugriff für dein Diktat")
                     .font(.title.bold())
-                Text("Klarzeile benötigt nur Zugriff auf das Mikrofon und das aktive Textfeld.")
+                Text("Jedes Transkript ersetzt den Inhalt der Zwischenablage. Mit ⌘V kannst du es einfügen.")
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
@@ -23,13 +25,18 @@ struct OnboardingPermissionsPage: View {
                     action: model.requestMicrophonePermission
                 )
 
-                OnboardingPermissionRow(
-                    title: "Bedienungshilfen",
-                    detail: "Fügt das Transkript in das zuvor aktive Textfeld ein.",
-                    systemImage: "text.cursor",
-                    isGranted: model.hasAccessibilityPermission,
-                    action: model.requestAccessibilityPermission
-                )
+                if TextInsertionService.supportsAutomaticInsertion {
+                    Toggle("Transkript automatisch einfügen", isOn: $model.insertAutomatically)
+                    if model.insertAutomatically {
+                        OnboardingPermissionRow(
+                            title: "Bedienungshilfen",
+                            detail: "Fügt das Transkript in das zuvor aktive Textfeld ein.",
+                            systemImage: "text.cursor",
+                            isGranted: model.hasAccessibilityPermission,
+                            action: model.requestAccessibilityPermission
+                        )
+                    }
+                }
             }
 
             Button("Status erneut prüfen", systemImage: "arrow.clockwise") {
@@ -38,14 +45,14 @@ struct OnboardingPermissionsPage: View {
             .buttonStyle(.borderless)
 
             Label(
-                "Keine Aufnahme wird gespeichert, analysiert oder an einen Server gesendet.",
+                "Deine Aufnahme wird lokal verarbeitet und nicht als Audiodatei gespeichert.",
                 systemImage: "lock.shield.fill"
             )
             .font(.caption)
             .foregroundStyle(.secondary)
         }
         .padding(.horizontal, 62)
-        .padding(.vertical, 34)
+        .padding(.vertical, 24)
         .task {
             model.refreshPermissions()
         }
