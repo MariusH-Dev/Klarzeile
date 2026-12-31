@@ -1,0 +1,16 @@
+{
+  "fill" : { "solid" : "srgb:0.00500,0.06300,0.13500,1.00000" },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "glass" : false,
+          "image-name" : "Klarzeile.png",
+          "name" : "Klarzeile",
+          "position" : { "scale" : 1.0, "translation-in-points" : [0, 0] }
+        }
+      ]
+    }
+  ],
+  "supported-platforms" : { "squares" : ["iOS"] }
+}
