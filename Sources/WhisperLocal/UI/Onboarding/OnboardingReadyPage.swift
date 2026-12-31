@@ -29,7 +29,7 @@ struct OnboardingReadyPage: View {
 
             Text(model.insertAutomatically
                 ? "Drücke den Kurzbefehl zum Starten und erneut zum Beenden. Lass das Textfeld ausgewählt, bis dein Diktat eingefügt ist."
-                : "Drücke den Kurzbefehl zum Starten und erneut zum Beenden. Sobald die Anzeige verschwindet, füge dein Diktat mit ⌘V ein.")
+                : "Drücke den Kurzbefehl zum Starten und erneut zum Beenden. Warte auf „Kopiert“ und füge dein Diktat mit ⌘V ein.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 470)

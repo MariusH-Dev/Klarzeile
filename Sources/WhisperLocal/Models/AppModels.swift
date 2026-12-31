@@ -31,6 +31,16 @@ enum WhisperModel: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
+    // Approximate decimal MB for the Core ML files plus the matching tokenizer.
+    // Recheck these figures when changing the model variants or WhisperKit.
+    var downloadSize: String {
+        switch self {
+        case .tiny: "ca. 80 MB"
+        case .small: "ca. 490 MB"
+        case .largeTurbo: "ca. 630 MB"
+        }
+    }
+
     var systemImage: String {
         switch self {
         case .tiny: "hare.fill"

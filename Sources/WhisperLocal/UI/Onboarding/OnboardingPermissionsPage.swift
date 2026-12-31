@@ -21,6 +21,7 @@ struct OnboardingPermissionsPage: View {
                     title: "Mikrofon",
                     detail: "Nimmt dein Diktat lokal im Arbeitsspeicher auf.",
                     systemImage: "mic.fill",
+                    actionTitle: model.microphoneBlocked ? "Einstellungen öffnen" : "Erlauben",
                     isGranted: model.hasMicrophonePermission,
                     action: model.requestMicrophonePermission
                 )
@@ -68,6 +69,7 @@ private struct OnboardingPermissionRow: View {
     let title: String
     let detail: String
     let systemImage: String
+    var actionTitle = "Erlauben"
     let isGranted: Bool
     let action: () -> Void
 
@@ -94,7 +96,7 @@ private struct OnboardingPermissionRow: View {
                     .font(.callout.weight(.medium))
                     .foregroundStyle(.green)
             } else {
-                Button("Erlauben", action: action)
+                Button(actionTitle, action: action)
                     .buttonStyle(.borderedProminent)
             }
         }

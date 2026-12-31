@@ -14,13 +14,26 @@ struct MenuBarView: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
 
-            PrimaryActionButton()
+            if model.isModelInstalled {
+                PrimaryActionButton()
+                if model.session.retry != nil {
+                    Text("Für einen neuen Versuch bleibt die Aufnahme bis zu zwei Minuten im Speicher. Bei Erfolg wird der Text nur kopiert.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if model.phase == .recording || model.session.retry != nil ||
+                    (model.session.isBusy && !model.session.isDelivering) {
+                    Button(model.session.isCancelling ? "Wird verworfen …" : "Diktat verwerfen",
+                           role: .destructive, action: model.discardDictation)
+                        .disabled(model.session.isCancelling)
+                }
+            }
 
             if !model.isModelInstalled {
                 ModelDownloadCard()
             }
 
-            if let transcript = model.transcripts.first {
+            if let transcript = model.latestTranscript {
                 LatestTranscriptCard(transcript: transcript)
             }
 
@@ -131,7 +144,10 @@ private struct PrimaryActionButton: View {
     private var actionTitle: String {
         switch model.phase {
         case .recording: "Aufnahme beenden"
-        case .failed: "Zurücksetzen"
+        case .failed:
+            if model.session.retry != nil { "Erneut transkribieren" }
+            else if model.microphoneBlocked { "Mikrofoneinstellungen öffnen" }
+            else { "Neue Aufnahme starten" }
         default: "Aufnahme starten"
         }
     }
@@ -179,8 +195,13 @@ private struct ModelDownloadCard: View {
             if case let .downloading(progress) = model.phase {
                 ProgressView(value: progress > 0 ? progress : nil)
                     .progressViewStyle(.linear)
-            } else {
-                Button("Modell einmalig laden", systemImage: "arrow.down.circle") {
+            }
+            if model.canCancelDownload {
+                Button("Download abbrechen", action: model.cancelDownload)
+            } else if model.cancellingDownload {
+                Text("Download wird abgebrochen …")
+            } else if !model.phase.isBusy {
+                Button("Laden (\(model.selectedModel.downloadSize))", systemImage: "arrow.down.circle") {
                     model.downloadSelectedModel()
                 }
                 .buttonStyle(.bordered)
@@ -198,6 +219,7 @@ private struct ModelDownloadCard: View {
 private struct LatestTranscriptCard: View {
     @Environment(AppModel.self) private var model
     let transcript: Transcript
+    @State private var showOriginal = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -219,20 +241,34 @@ private struct LatestTranscriptCard: View {
                     .foregroundStyle(.tertiary)
             }
 
-            Text(transcript.text)
-                .font(.callout)
-                .lineLimit(4)
-                .textSelection(.enabled)
+            if transcript.wasEnhanced {
+                Picker("Textfassung", selection: $showOriginal) {
+                    Text("Verbessert").tag(false)
+                    Text("Original").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+            }
+            let visibleText = showOriginal ? transcript.originalText ?? transcript.text : transcript.text
+            ScrollView {
+                Text(visibleText)
+                    .font(.callout)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .frame(height: 76)
+            .id(visibleText)
+            .onChange(of: transcript.id) { showOriginal = false }
 
             HStack(spacing: 16) {
                 Button("Text kopieren", systemImage: "doc.on.doc") {
-                    model.copyTranscript(transcript.text)
+                    model.copyTranscript(visibleText)
                 }
-                if let original = transcript.originalText {
-                    Button("Original kopieren") {
-                        model.copyTranscript(original)
-                    }
+                Spacer()
+                Button("Löschen", systemImage: "trash", role: .destructive) {
+                    model.clearTranscript()
                 }
+                .help("Letztes Diktat aus der App entfernen. Die Zwischenablage bleibt unverändert.")
             }
             .buttonStyle(.borderless)
             .font(.caption)
