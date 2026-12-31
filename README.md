@@ -36,7 +36,7 @@ Das Build-Skript verpackt die MLX-Metal-Shader und Lizenztexte im App-Bundle. Es
 
 ## Datenschutz
 
-Klarzeile verarbeitet Audio im Arbeitsspeicher und hält bis zu zehn Diktate pro Sitzung vor. Die App überträgt keine Diktate an einen KI-Dienst. Für die Modelldownloads benötigt sie Internet. Jedes Diktat ersetzt den Inhalt der Zwischenablage auf diesem Mac. Andere lokale Apps können diesen Inhalt lesen. Details zu Speicherorten und zum Löschen stehen in der [Datenschutzerklärung](PRIVACY.md).
+Klarzeile verarbeitet Audio im Arbeitsspeicher und hält bis zu zehn Diktate pro Sitzung vor. Die App überträgt keine Diktate an einen AI-Dienst. Für die Modelldownloads benötigt sie Internet. Jedes Diktat ersetzt den Inhalt der Zwischenablage auf diesem Mac. Andere lokale Apps können diesen Inhalt lesen. Details zu Speicherorten und zum Löschen stehen in der [Datenschutzerklärung](PRIVACY.md).
 
 ## Tests und Sicherheit
 
