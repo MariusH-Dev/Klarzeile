@@ -13,9 +13,27 @@ Die [App Sandbox](https://developer.apple.com/documentation/security/protecting-
 
 Beide Varianten verwenden `dev.marius.klarzeile`. Teste sie einzeln, damit Kurzbefehle und Anmeldeobjekte eindeutig bleiben. Der Store-Build verwendet einen eigenen Sandbox-Container für seine Modelle. Die lokale Testsignatur reicht für den Upload nicht aus.
 
-## Signiertes Paket
+## Archiv und automatische Signatur mit Xcode
 
-Im Apple-Developer-Konto die Bundle-ID registrieren und einen passenden macOS-Eintrag in App Store Connect anlegen. Für die [manuelle Signatur](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/) werden ein Apple-Distribution-Zertifikat und ein Mac-Installer-Distribution-Zertifikat mit privaten Schlüsseln im lokalen Schlüsselbund benötigt. Für [TestFlight](https://developer.apple.com/videos/play/wwdc2021/10170/) ein Mac-App-Store-Verteilungsprofil für diese App und das Signaturzertifikat erstellen. Das Profil außerhalb des Repositorys ablegen.
+Die Bundle-ID `dev.marius.klarzeile` im Apple-Developer-Konto registrieren und die macOS-Plattform in App Store Connect einrichten. Vor einem neuen Upload Version und Buildnummer in `Configuration/Info.plist` prüfen und die Buildnummer erhöhen. In Xcode das passende Entwicklerkonto einrichten.
+
+```bash
+make store
+./Scripts/archive-store.sh
+./Scripts/archive-store.sh --export
+```
+
+Für den Export sollte `make store` mit der Apple-Development-Identität des gewünschten Teams signieren. Bei mehreren Identitäten dazu `KLARZEILE_SIGNING_IDENTITY` auf den vollständigen Zertifikatsnamen setzen. Das [Archivskript](Scripts/archive-store.sh) übernimmt die Team-ID aus der Signatur. Optional lässt sich beim Archivieren `KLARZEILE_STORE_TEAM` auf die zehnstellige Team-ID setzen. Eine Ad-hoc-Signatur eignet sich zum lokalen Prüfen des Archivaufbaus.
+
+Der zweite Schritt verpackt die bereits gebaute Store-App samt Swift-Bibliotheken und Ressourcen in `.build/archives/macOS/Klarzeile.xcarchive`. Er prüft Signatur, Sandbox, Konfiguration, Shader und die UUID der Debugsymbole. Da beide Varianten dasselbe Build-Verzeichnis nutzen, direkt nach `make store` archivieren. Der Schritt erzeugt auch `ExportOptions.plist`. Vorhandene Ergebnisse bleiben erhalten. Für einen weiteren Durchlauf vor dem Archivieren und Exportieren zum Beispiel `export KLARZEILE_ARCHIVE_DIR="$PWD/.build/archives/macOS-2"` setzen.
+
+Mit `--export` ruft das Skript `xcodebuild -exportArchive` mit automatischer Signatur auf. Xcode soll die Buildnummer beibehalten und ein lokales Paket im Unterordner `Export/` erzeugen. Falls Xcode Signaturmaterial beim Entwicklerportal anfordern oder aktualisieren soll, den letzten Schritt als `./Scripts/archive-store.sh --export --allow-provisioning-updates` ausführen. Ein bereits vorhandenes Exportverzeichnis zuvor sichern und verschieben.
+
+Das Skript prüft die Paketsignatur und lädt nichts hoch. Vor der Übertragung das Ergebnis für [TestFlight](https://developer.apple.com/videos/play/wwdc2021/10170/) auf das passende eingebettete Verteilungsprofil, App-ID, Team-ID und Sandbox prüfen. Das signierte Paket separat mit Transporter übertragen und die Verarbeitung in App Store Connect prüfen.
+
+## Alternativer Paketweg mit manueller Signatur
+
+Für die [manuelle Signatur](https://developer.apple.com/documentation/xcode/creating-distribution-signed-code-for-the-mac/) werden ein Apple-Distribution-Zertifikat und ein Mac-Installer-Distribution-Zertifikat mit privaten Schlüsseln im lokalen Schlüsselbund benötigt. Ein Mac-App-Store-Verteilungsprofil für diese App und das Signaturzertifikat erstellen. Das Profil außerhalb des Repositorys ablegen.
 
 Version und Buildnummer in `Configuration/Info.plist` vor einem neuen Upload prüfen und die Buildnummer erhöhen. Die Beispielwerte durch die vollständigen Zertifikatsnamen und den Profilpfad ersetzen.
 
