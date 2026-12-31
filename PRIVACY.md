@@ -1,6 +1,6 @@
 # Datenschutz bei Klarzeile
 
-Klarzeile verarbeitet deine Diktate auf deinem Mac. Die App sendet weder Aufnahmen noch Transkripte an uns oder an einen KI-Dienst. Du brauchst kein Konto bei Klarzeile. Die App enthält keine Werbung, Analyse- oder Trackingdienste.
+Klarzeile verarbeitet deine Diktate auf deinem Mac. Die App sendet weder Aufnahmen noch Transkripte an uns oder an einen AI-Dienst. Du brauchst kein Konto bei Klarzeile. Die App enthält keine Werbung, Analyse- oder Trackingdienste.
 
 ## Diktate und Zwischenablage
 
