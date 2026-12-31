@@ -13,7 +13,11 @@ Klarzeile ist eine Menüleisten-App für lokale Spracheingabe auf Apple-Silicon-
 
 Die Store-Variante ist für Tests vorgesehen. [Hinweise zur Einreichung](STORE.md) und [CI und Direktverteilung](RELEASING.md) beschreiben die separaten Schritte für die Veröffentlichung.
 
-## Bauen und starten
+## iPhone
+
+Die [iPhone-App](iOS/README.md) ab iOS 17 nutzt dieselbe lokale Whisper-Verarbeitung. Tiny und Small stehen zur Auswahl. Du kannst bis zu drei Minuten aufnehmen, das Ergebnis bearbeiten, auf dem Gerät kopieren oder teilen. [Hilfe und Kontakt](SUPPORT.md)
+
+## Auf dem Mac bauen und starten
 
 Vorausgesetzt werden macOS 15 oder neuer, Apple Silicon, vollständiges Xcode mit Swift 6.3 oder neuer und die Metal-Toolchain. Bei Bedarf installierst du diese einmalig mit `xcodebuild -downloadComponent MetalToolchain`. Für Gemma empfehlen wir 16 GB Arbeitsspeicher.
 
@@ -30,13 +34,13 @@ Das Build-Skript verpackt die MLX-Metal-Shader und Lizenztexte im App-Bundle. Es
 ## Einrichten
 
 1. Wähle Whisper Tiny, Small oder Large v3 Turbo aus und lade das Modell. Die Sprache kann automatisch erkannt oder auf Deutsch, Englisch, Französisch oder Spanisch festgelegt werden.
-2. Aktiviere bei Bedarf Enhance und lade Gemma 4 einmalig herunter (ca. 3,5 GB). Den Download startest du ausdrücklich. Ein installiertes Modell lädt nach dem Neustart lokal. Das erste Diktat wartet bei Bedarf auf diese Vorbereitung. Während des Downloads oder bei einem Fehler bleibt das Original erhalten.
+2. Aktiviere bei Bedarf Enhance und lade Gemma 4 einmalig herunter (ca. 3,6 GB). Den Download startest du ausdrücklich. Ein installiertes Modell lädt nach dem Neustart lokal. Das erste Diktat wartet bei Bedarf auf diese Vorbereitung. Während des Downloads oder bei einem Fehler bleibt das Original erhalten.
 3. Erlaube den Mikrofonzugriff. Für automatisches Einfügen in der Direktversion erlaube zusätzlich die Bedienungshilfen unter **Systemeinstellungen → Datenschutz & Sicherheit**.
-4. Passe bei Bedarf den Kurzbefehl und den Start bei der Anmeldung in den Einstellungen an. Den letzten Text kannst du über die Menüleiste erneut kopieren.
+4. Passe bei Bedarf den Kurzbefehl und den Start bei der Anmeldung in den Einstellungen an. Den letzten Text kannst du über die Menüleiste lesen, mit dem Original vergleichen, erneut kopieren oder löschen. Warte beim manuellen Einfügen auf „Kopiert“.
 
 ## Datenschutz
 
-Klarzeile verarbeitet Audio im Arbeitsspeicher und hält bis zu zehn Diktate pro Sitzung vor. Die App überträgt keine Diktate an einen KI-Dienst. Für die Modelldownloads benötigt sie Internet. Jedes Diktat ersetzt den Inhalt der Zwischenablage auf diesem Mac. Andere lokale Apps können diesen Inhalt lesen. Details zu Speicherorten und zum Löschen stehen in der [Datenschutzerklärung](PRIVACY.md).
+Klarzeile verarbeitet Audio im Arbeitsspeicher und behält auf dem Mac nur das letzte erfolgreiche Diktat. Nach einem Fehler bleibt die Aufnahme dort für einen erneuten Versuch höchstens zwei Minuten verfügbar. Die App überträgt keine Diktate an einen KI-Dienst. Für die Modelldownloads benötigt sie Internet. Jedes Diktat ersetzt den Inhalt der Zwischenablage auf diesem Mac. Andere lokale Apps können diesen Inhalt lesen. Details zu Speicherorten und zum Löschen stehen in der [Datenschutzerklärung](PRIVACY.md).
 
 ## Tests und Sicherheit
 
