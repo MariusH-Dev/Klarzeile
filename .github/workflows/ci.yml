@@ -76,6 +76,12 @@ jobs:
           for app in .build/Klarzeile.app .build/store/Klarzeile.app; do
             plutil -lint "$app/Contents/Info.plist"
             test "$(lipo -archs "$app/Contents/MacOS/Klarzeile")" = arm64
+            sdk="$(xcrun vtool -show-build "$app/Contents/MacOS/Klarzeile" | awk '$1 == "sdk" {print $2}')"
+            test "${sdk%%.*}" -ge 26
+            for library in "$app"/Contents/Frameworks/*.dylib; do
+              [ -f "$library" ] || continue
+              test "$(lipo -archs "$library")" = arm64
+            done
             test -s "$app/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
             codesign --verify --deep --strict --verbose=2 "$app"
           done

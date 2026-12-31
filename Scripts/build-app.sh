@@ -42,6 +42,10 @@ if ! xcrun --find metallib >/dev/null 2>&1; then
     exit 1
 fi
 
+# Use the actual SDK and the deployment target separately. For SwiftPM
+# executables the linker can otherwise record the deployment target as SDK.
+sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+
 # Build and package the Metal resource bundle alongside the app executable.
 xcodebuild build \
     -scheme Klarzeile \
@@ -51,6 +55,7 @@ xcodebuild build \
     -disableAutomaticPackageResolution \
     -skipPackagePluginValidation \
     -skipMacroValidation \
+    "OTHER_LDFLAGS=\$(inherited) -Xlinker -platform_version -Xlinker macos -Xlinker \$(MACOSX_DEPLOYMENT_TARGET) -Xlinker $sdk_version" \
     CODE_SIGNING_ALLOWED=NO \
     'LD_RUNPATH_SEARCH_PATHS=$(inherited) @executable_path/../Frameworks' \
     "${build_settings[@]}" \
@@ -99,10 +104,11 @@ fi
 
 signing_identity="${KLARZEILE_SIGNING_IDENTITY:-}"
 if [[ -z "$signing_identity" ]]; then
+    # Match the certificate by fingerprint. The name rendered by security
+    # can use a different encoding for non-ASCII characters than codesign.
     signing_identity="$(
         /usr/bin/security find-identity -v -p codesigning \
-            | /usr/bin/sed -n 's/.*"\(Apple Development:.*\)"/\1/p' \
-            | /usr/bin/head -n 1
+            | /usr/bin/awk '/"Apple Development:/ && !seen++ { print $2 }'
     )"
 fi
 
@@ -127,6 +133,12 @@ if [[ "$signing_identity" == "Developer ID Application:"* ]]; then
     codesign_arguments+=(--timestamp)
 fi
 for library in "$frameworks"/*.dylib(N); do
+    # The executable ships only on arm64. Swift's compatibility libraries
+    # may also contain x86_64 and arm64e, which must not ship in this bundle.
+    if [[ "$(lipo -archs "$library")" != arm64 ]]; then
+        xcrun lipo "$library" -thin arm64 -output "$library.arm64"
+        /bin/mv "$library.arm64" "$library"
+    fi
     /usr/bin/codesign "${codesign_arguments[@]}" "$library"
 done
 if [[ "$variant" == store ]]; then
