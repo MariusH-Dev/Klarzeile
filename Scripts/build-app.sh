@@ -52,6 +52,7 @@ xcodebuild build \
     -skipPackagePluginValidation \
     -skipMacroValidation \
     CODE_SIGNING_ALLOWED=NO \
+    'LD_RUNPATH_SEARCH_PATHS=$(inherited) @executable_path/../Frameworks' \
     "${build_settings[@]}" \
     -quiet
 
@@ -85,6 +86,12 @@ for checkout in "$checkouts"/*(/N); do
         /bin/cp "$notice" "$licenses_root/$checkout_name-${notice:t}"
     done
 done
+# Xcode can link the vendored grammar engine through MLXHuggingFace.
+xgrammar="$checkouts/mlx-swift-lm/Libraries/MLXCXGrammar/xgrammar"
+if [[ -d "$xgrammar" ]]; then
+    /bin/cp "$xgrammar/LICENSE" "$licenses_root/xgrammar-LICENSE"
+    /bin/cp "$xgrammar/NOTICE" "$licenses_root/xgrammar-NOTICE"
+fi
 if [[ ! -f "$licenses_root/mlx-swift-LICENSE" || ! -f "$licenses_root/argmax-oss-swift-LICENSE" ]]; then
     echo "Missing third-party license files in $checkouts" >&2
     exit 1
@@ -109,11 +116,23 @@ else
     echo "Signing Klarzeile ($variant)." >&2
 fi
 
+# SwiftPM builds an executable, so we must embed its back-deployment libraries.
+# Sign nested code before the outer bundle, without the app's entitlements.
+frameworks="$app_root/Contents/Frameworks"
+/bin/mkdir -p "$frameworks"
+xcrun swift-stdlib-tool --copy --platform macosx \
+    --scan-executable "$app_root/Contents/MacOS/Klarzeile" --destination "$frameworks"
 codesign_arguments=(--force --sign "$signing_identity")
+if [[ "$signing_identity" == "Developer ID Application:"* ]]; then
+    codesign_arguments+=(--timestamp)
+fi
+for library in "$frameworks"/*.dylib(N); do
+    /usr/bin/codesign "${codesign_arguments[@]}" "$library"
+done
 if [[ "$variant" == store ]]; then
     codesign_arguments+=(--options runtime --entitlements "$project_root/Configuration/Store.entitlements")
 elif [[ "$signing_identity" == "Developer ID Application:"* ]]; then
-    codesign_arguments+=(--options runtime --timestamp --entitlements "$project_root/Configuration/DeveloperID.entitlements")
+    codesign_arguments+=(--options runtime --entitlements "$project_root/Configuration/DeveloperID.entitlements")
 fi
 
 /usr/bin/codesign "${codesign_arguments[@]}" "$app_root"

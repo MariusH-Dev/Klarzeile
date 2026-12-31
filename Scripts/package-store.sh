@@ -39,6 +39,9 @@ KLARZEILE_SIGNING_IDENTITY=- "$project_root/Scripts/build-app.sh" release store
 /bin/cp "$project_root/Configuration/Store.entitlements" "$entitlements"
 /usr/libexec/PlistBuddy -c "Add :com.apple.application-identifier string $app_id" "$entitlements"
 /usr/libexec/PlistBuddy -c "Add :com.apple.developer.team-identifier string $team" "$entitlements"
+for library in "$app/Contents/Frameworks"/*.dylib(N); do
+    /usr/bin/codesign --force --sign "$app_identity" "$library"
+done
 /usr/bin/codesign --force --options runtime --sign "$app_identity" --entitlements "$entitlements" "$app"
 /usr/bin/codesign --verify --strict --deep "$app"
 

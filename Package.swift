@@ -14,19 +14,21 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/argmaxinc/argmax-oss-swift.git",
-            from: "1.0.0"
+            from: "1.2.0"
         ),
         .package(
             url: "https://github.com/ml-explore/mlx-swift-lm.git",
-            from: "3.31.4"
+            from: "3.33.0",
+            // Klarzeile uses ChatSession directly, without the Foundation Models adapter.
+            traits: []
         ),
         .package(
             url: "https://github.com/huggingface/swift-huggingface.git",
-            from: "0.9.0"
+            from: "0.13.0"
         ),
         .package(
             url: "https://github.com/huggingface/swift-transformers.git",
-            from: "1.3.0"
+            from: "1.4.0"
         )
     ],
     targets: [
