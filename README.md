@@ -27,20 +27,22 @@ make app
 open .build/Klarzeile.app
 ```
 
-Für die Sandbox-Variante verwende `make store` und öffne `.build/store/Klarzeile.app`. Starte jeweils nur eine Variante. Beide verwenden dieselbe Bundle-ID und denselben Standardkurzbefehl.
+Für die Sandbox-Variante verwende `make store` (beim ersten Build rund 4,8 GB für Modelle und Sprachdateien) und öffne `.build/store/Klarzeile.app`. Starte jeweils nur eine Variante. Beide verwenden dieselbe Bundle-ID und denselben Standardkurzbefehl.
 
 Das Build-Skript verpackt die MLX-Metal-Shader und Lizenztexte im App-Bundle. Es nutzt eine lokale Apple-Development-Identität, sofern vorhanden. Mit `KLARZEILE_SIGNING_IDENTITY=- make app` wählst du eine Ad-hoc-Signatur. Dann musst du nach einem Neubau eventuell die Bedienungshilfen erneut freigeben.
 
 ## Einrichten
 
-1. Wähle Whisper Tiny, Small oder Large v3 Turbo aus und lade das Modell. Die Sprache kann automatisch erkannt oder auf Deutsch, Englisch, Französisch oder Spanisch festgelegt werden.
-2. Aktiviere bei Bedarf Enhance und lade Gemma 4 einmalig herunter (ca. 3,6 GB). Den Download startest du ausdrücklich. Ein installiertes Modell lädt nach dem Neustart lokal. Das erste Diktat wartet bei Bedarf auf diese Vorbereitung. Während des Downloads oder bei einem Fehler bleibt das Original erhalten.
+Die App-Store-Versionen enthalten die Modelle ab Build 3. Auch der erste Start funktioniert offline. Die folgenden Downloads betreffen nur die Mac-Direktversion.
+
+1. Wähle Whisper Tiny, Small oder Large v3 Turbo aus. In der Direktversion lädst du das gewählte Modell einmalig. Die Sprache kann automatisch erkannt oder auf Deutsch, Englisch, Französisch oder Spanisch festgelegt werden.
+2. Aktiviere bei Bedarf Enhance mit Gemma 4. In der Direktversion bestätigst du dafür einmalig den Download von ca. 3,6 GB. Anschließend lädt Gemma bei jedem Start lokal. Das erste Diktat wartet bei Bedarf auf diese Vorbereitung. Während des Downloads oder bei einem Fehler bleibt das Original erhalten.
 3. Erlaube den Mikrofonzugriff. Für automatisches Einfügen in der Direktversion erlaube zusätzlich die Bedienungshilfen unter **Systemeinstellungen → Datenschutz & Sicherheit**.
 4. Passe bei Bedarf den Kurzbefehl und den Start bei der Anmeldung in den Einstellungen an. Den letzten Text kannst du über die Menüleiste lesen, mit dem Original vergleichen, erneut kopieren oder löschen. Warte beim manuellen Einfügen auf „Kopiert“.
 
 ## Datenschutz
 
-Klarzeile verarbeitet Audio im Arbeitsspeicher und behält auf dem Mac nur das letzte erfolgreiche Diktat. Nach einem Fehler bleibt die Aufnahme dort für einen erneuten Versuch höchstens zwei Minuten verfügbar. Die App überträgt keine Diktate an einen KI-Dienst. Für die Modelldownloads benötigt sie Internet. Jedes Diktat ersetzt den Inhalt der Zwischenablage auf diesem Mac. Andere lokale Apps können diesen Inhalt lesen. Details zu Speicherorten und zum Löschen stehen in der [Datenschutzerklärung](PRIVACY.md).
+Klarzeile verarbeitet Audio im Arbeitsspeicher und behält auf dem Mac nur das letzte erfolgreiche Diktat. Nach einem Fehler bleibt die Aufnahme dort für einen erneuten Versuch höchstens zwei Minuten verfügbar. Die App überträgt keine Diktate an einen KI-Dienst. Nur die Mac-Direktversion braucht für Modelldownloads eine Internetverbindung. Jedes Diktat ersetzt den Inhalt der Zwischenablage auf diesem Mac. Andere lokale Apps können diesen Inhalt lesen. Details zu Speicherorten und zum Löschen stehen in der [Datenschutzerklärung](PRIVACY.md).
 
 ## Tests und Sicherheit
 

@@ -139,7 +139,11 @@ final class EnhancementController {
         guard phase == .ready else {
             switch phase {
             case .notInstalled:
+                #if KLARZEILE_STORE
+                warning = "Originaltext übernommen. Das mitgelieferte Gemma-Modell ist nicht verfügbar."
+                #else
                 warning = "Originaltext übernommen. Lade Gemma 4 in den Einstellungen."
+                #endif
             case .downloading:
                 warning = "Originaltext übernommen. Der Download von Gemma 4 läuft noch."
             default:

@@ -8,10 +8,17 @@ enum LocalTranscriptionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        #if KLARZEILE_STORE || os(iOS)
+        case .modelMissing:
+            "Das mitgelieferte Whisper-Modell fehlt oder ist beschädigt. Bitte installiere Klarzeile erneut."
+        case .invalidTokenizer:
+            "Die mitgelieferten Sprachdaten sind beschädigt. Bitte installiere Klarzeile erneut."
+        #else
         case .modelMissing:
             "Das ausgewählte Whisper-Modell ist noch nicht lokal installiert."
         case .invalidTokenizer:
             "Die Sprachdaten sind beschädigt. Bitte lade das Whisper-Modell erneut."
+        #endif
         case .emptyTranscript:
             "In der Aufnahme wurde keine Sprache erkannt."
         }
@@ -20,15 +27,37 @@ enum LocalTranscriptionError: LocalizedError {
 
 @MainActor
 final class LocalTranscriptionService {
+    #if KLARZEILE_STORE || os(iOS)
+    nonisolated static let usesBundledModels = true
+    #else
+    nonisolated static let usesBundledModels = false
+    #endif
+
     private let defaults: UserDefaults
     private let modelsDirectory: URL
+    private let isBundled: Bool
     private var whisperKit: WhisperKit?
     private var loadedModel: WhisperModel?
     private var loadID = UUID()
     private var needsRepair: Set<WhisperModel> = []
 
-    init(defaults: UserDefaults = .standard, modelsDirectory: URL? = nil) {
+    init(defaults: UserDefaults = .standard, modelsDirectory: URL? = nil, bundledModelsDirectory: URL? = nil) {
         self.defaults = defaults
+        #if KLARZEILE_STORE || os(iOS)
+        // Explicit cache fixtures exercise the direct edition's storage tests.
+        // A shipped Store app always uses its immutable resources.
+        #if DEBUG && !os(iOS)
+        if let modelsDirectory, bundledModelsDirectory == nil {
+            self.modelsDirectory = modelsDirectory
+            self.isBundled = false
+            return
+        }
+        #endif
+        let resources = Bundle.main.resourceURL ?? Bundle.main.bundleURL
+        self.modelsDirectory = bundledModelsDirectory ?? resources.appending(path: "Models", directoryHint: .isDirectory)
+        isBundled = true
+        #else
+        isBundled = false
         self.modelsDirectory = modelsDirectory ?? URL.applicationSupportDirectory
             .appending(path: "Klarzeile/Models", directoryHint: .isDirectory)
 
@@ -36,6 +65,7 @@ final class LocalTranscriptionService {
             at: self.modelsDirectory,
             withIntermediateDirectories: true
         )
+        #endif
     }
 
     func isInstalled(_ model: WhisperModel) -> Bool {
@@ -43,7 +73,7 @@ final class LocalTranscriptionService {
     }
 
     func hasLocalFiles(_ model: WhisperModel) -> Bool {
-        files(for: model).locations.contains { FileManager.default.fileExists(atPath: $0.path) }
+        !isBundled && files(for: model).locations.contains { FileManager.default.fileExists(atPath: $0.path) }
     }
 
     func unload() {
@@ -55,6 +85,7 @@ final class LocalTranscriptionService {
     /// Also remove interrupted downloads and their per-variant Hub metadata.
     /// Never pass a path supplied by UserDefaults to removeItem.
     func remove(_ model: WhisperModel) throws {
+        guard !isBundled else { return }
         if loadedModel == model || loadedModel == nil { unload() }
         let locations = files(for: model).locations.filter { FileManager.default.fileExists(atPath: $0.path) }
         for directory in locations {
@@ -79,14 +110,15 @@ final class LocalTranscriptionService {
         let id = loadID
         // WhisperKit falls back to the Hub on tokenizer parse errors even with
         // download: false. Reject broken local data before automatic preparation.
+        let tokenizer: TokenizerWrapper
         do {
-            _ = try await AutoTokenizerWrapper.from(modelFolder: installed.tokenizer)
+            tokenizer = try await AutoTokenizerWrapper.from(modelFolder: installed.tokenizer)
         } catch {
             try checkLoad(id)
             needsRepair.insert(model)
             throw LocalTranscriptionError.invalidTokenizer
         }
-        try await load(model, from: installed.folder, id: id)
+        try await load(model, from: installed.folder, id: id, tokenizer: tokenizer)
     }
 
     func download(
@@ -94,6 +126,9 @@ final class LocalTranscriptionService {
         progress: @escaping @Sendable (Double) -> Void
     ) async throws {
         try Task.checkCancellation()
+        #if KLARZEILE_STORE || os(iOS)
+        try await prepare(model)
+        #else
         // The Hub can return a corrupt cached file when its metadata matches.
         // Keep resumable partial downloads unless loading the files actually failed.
         if needsRepair.contains(model) { try remove(model) }
@@ -112,6 +147,7 @@ final class LocalTranscriptionService {
         try checkLoad(id)
         // The iOS app container may move during an update.
         defaults.set(folder.lastPathComponent, forKey: modelPathKey(model))
+        #endif
     }
 
     private func checkLoad(_ id: UUID) throws {
@@ -119,10 +155,14 @@ final class LocalTranscriptionService {
         guard loadID == id else { throw CancellationError() }
     }
 
-    private func load(_ model: WhisperModel, from folder: URL, id: UUID) async throws {
+    private func load(_ model: WhisperModel, from folder: URL, id: UUID, tokenizer: TokenizerWrapper? = nil) async throws {
         try checkLoad(id)
         let candidate: WhisperKit
         do {
+            #if KLARZEILE_STORE || os(iOS)
+            guard let tokenizer else { throw LocalTranscriptionError.invalidTokenizer }
+            candidate = try await BundledWhisperKit(folder: folder, tokenizer: tokenizer)
+            #else
             candidate = try await WhisperKit(
                 modelFolder: folder.path,
                 tokenizerFolder: modelsDirectory,
@@ -131,10 +171,15 @@ final class LocalTranscriptionService {
                 load: true,
                 download: false
             )
+            #endif
         } catch {
             try checkLoad(id)
             needsRepair.insert(model)
+            #if KLARZEILE_STORE || os(iOS)
+            throw error as? LocalTranscriptionError ?? LocalTranscriptionError.modelMissing
+            #else
             throw error
+            #endif
         }
         try checkLoad(id)
         whisperKit = candidate
@@ -181,6 +226,10 @@ final class LocalTranscriptionService {
 
     private func installation(for model: WhisperModel) -> (folder: URL, tokenizer: URL)? {
         let files = files(for: model)
+        if isBundled {
+            guard files.hasModel, files.hasBundledTokenizer else { return nil }
+            return (files.folder, files.tokenizer)
+        }
         // Older Mac versions saved the absolute path. Only the final component
         // identifies the variant, and the current container determines the root.
         guard let path = defaults.string(forKey: modelPathKey(model)),
@@ -224,6 +273,12 @@ private struct WhisperFiles {
         return true
     }
 
+    var hasBundledTokenizer: Bool {
+        ["tokenizer.json", "tokenizer_config.json"].allSatisfy {
+            FileManager.default.isReadableFile(atPath: tokenizer.appending(path: $0).path)
+        }
+    }
+
     var localTokenizer: URL? {
         // Match WhisperKit's search order, including tokenizers bundled in the model.
         let nested = folder.appending(path: "models/openai").appending(component: tokenizer.lastPathComponent)
@@ -236,3 +291,85 @@ private struct WhisperFiles {
         return directory
     }
 }
+
+#if KLARZEILE_STORE || os(iOS)
+// WhisperKit's default loadTokenizerIfNeeded() can download missing or malformed
+// tokenizers even when model downloads are disabled. Never invoke it in the app.
+private final class BundledWhisperKit: WhisperKit {
+    private let localTokenizer: BundledWhisperTokenizer
+
+    init(folder: URL, tokenizer: TokenizerWrapper) async throws {
+        localTokenizer = try BundledWhisperTokenizer(tokenizer)
+        try await super.init(WhisperKitConfig(
+            modelFolder: folder.path, verbose: false, prewarm: true, load: true, download: false
+        ))
+    }
+
+    override func loadTokenizerIfNeeded() async throws {
+        // The large-v3 vocabulary has one extra language token. Check that the
+        // tokenizer and the loaded decoder agree before handing over token IDs.
+        guard textDecoder.logitsSize == localTokenizer.vocabularySize else {
+            throw LocalTranscriptionError.invalidTokenizer
+        }
+        textDecoder.isModelMultilingual = true
+        tokenizer = localTokenizer
+    }
+}
+
+// WhisperKit 1.2 exposes its tokenizer protocol but not the initializer of its
+// adapter. Wrap the exact, already parsed local tokenizer instead of reloading it.
+private struct BundledWhisperTokenizer: WhisperTokenizer {
+    private let base: TokenizerWrapper
+    let specialTokens: SpecialTokens
+    let allLanguageTokens: Set<Int>
+    let vocabularySize: Int
+
+    init(_ base: TokenizerWrapper) throws {
+        self.base = base
+        func token(_ name: String) throws -> Int {
+            // Unknown symbols may resolve to the end token, so verify both ways.
+            guard let id = base.convertTokenToId(name), base.convertIdToToken(id) == name else {
+                throw LocalTranscriptionError.invalidTokenizer
+            }
+            return id
+        }
+        let end = try token("<|endoftext|>")
+        let silence = (try? token("<|nospeech|>")) ?? (try? token("<|nocaptions|>"))
+        guard let silence, let space = base.encode(text: " ", addSpecialTokens: false).first else {
+            throw LocalTranscriptionError.invalidTokenizer
+        }
+        specialTokens = try SpecialTokens(
+            endToken: end, englishToken: token("<|en|>"), noSpeechToken: silence,
+            noTimestampsToken: token("<|notimestamps|>"), specialTokenBegin: end,
+            startOfPreviousToken: token("<|startofprev|>"), startOfTranscriptToken: token("<|startoftranscript|>"),
+            timeTokenBegin: token("<|0.00|>"), transcribeToken: token("<|transcribe|>"),
+            translateToken: token("<|translate|>"), whitespaceToken: space
+        )
+        allLanguageTokens = Set(Constants.languages.values.compactMap { try? token("<|\($0)|>") })
+        vocabularySize = try token("<|30.00|>") + 1
+        guard allLanguageTokens.contains(specialTokens.englishToken) else {
+            throw LocalTranscriptionError.invalidTokenizer
+        }
+    }
+
+    func encode(text: String) -> [Int] { base.encode(text: text) }
+    func decode(tokens: [Int]) -> String { base.decode(tokens: tokens) }
+    func convertTokenToId(_ token: String) -> Int? { base.convertTokenToId(token) }
+    func convertIdToToken(_ id: Int) -> String? { base.convertIdToToken(id) }
+
+    // Klarzeile does not request word timestamps. Keep byte-level subwords
+    // together for callers that ask for the tokenizer's word mapping.
+    func splitToWordTokens(tokenIds: [Int]) -> (words: [String], wordTokens: [[Int]]) {
+        var groups: [[Int]] = []
+        for id in tokenIds {
+            if groups.isEmpty || id >= specialTokens.specialTokenBegin ||
+                base.convertIdToToken(id)?.hasPrefix("Ġ") == true {
+                groups.append([id])
+            } else {
+                groups[groups.count - 1].append(id)
+            }
+        }
+        return (groups.map { base.decode(tokens: $0) }, groups)
+    }
+}
+#endif

@@ -5,7 +5,7 @@ export DEVELOPER_DIR
 endif
 endif
 
-.PHONY: app debug test test-gemma store store-package notarized-release clean
+.PHONY: models-ios app debug test test-gemma store store-package notarized-release clean
 
 app:
 	./Scripts/build-app.sh release
@@ -18,6 +18,9 @@ test:
 
 test-gemma:
 	./Scripts/test-gemma.sh
+
+models-ios:
+	python3 Scripts/prepare-models.py
 
 store:
 	./Scripts/build-app.sh release store

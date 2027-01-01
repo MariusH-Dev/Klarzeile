@@ -4,9 +4,8 @@ import UIKit
 
 @MainActor @Observable
 final class Dictation {
-    enum Phase: Equatable { case setup, loading, ready, permission, recording, working }
-    private(set) var phase: Phase = .setup
-    private(set) var progress: Double?
+    enum Phase: Equatable { case loading, modelSelection, ready, permission, recording, working }
+    private(set) var phase: Phase = .loading
     private(set) var isCancelling = false
     private(set) var model: WhisperModel
     var language: TranscriptionLanguage {
@@ -18,21 +17,18 @@ final class Dictation {
     private(set) var needsPermission = false
     private(set) var bars = Array(repeating: Float(0), count: 36)
     private(set) var startedAt = Date.now
-    private var installTask: Task<Void, Never>?
+    private var preparation: Task<Void, Never>?
     private var cutoff: Task<Void, Never>?
     private var transcription: Task<Void, Never>?
     private var pendingAudio: RecordedAudio?
     private var generation = UUID()
     private let recorder = AudioRecorder()
-    private let service: LocalTranscriptionService
-    private let root: URL
+    private let service = LocalTranscriptionService()
 
     init() {
         let defaults = UserDefaults.standard
         language = defaults.string(forKey: "language").flatMap(TranscriptionLanguage.init(rawValue:)) ?? .german
         model = defaults.string(forKey: "mobileModel").flatMap(WhisperModel.init(rawValue:)) ?? .tiny
-        root = URL.applicationSupportDirectory.appending(path: "Klarzeile/Models", directoryHint: .isDirectory)
-        service = LocalTranscriptionService(modelsDirectory: root)
         recorder.levelHandler = { [weak self] value in
             guard let self, phase == .recording else { return }
             bars.removeFirst()
@@ -41,104 +37,56 @@ final class Dictation {
     }
 
     var canRetry: Bool { pendingAudio != nil && phase == .ready }
-    var installed: Bool { service.isInstalled(model) }
-    var canChange: Bool { phase == .ready || phase == .setup }
+    var canChange: Bool { phase == .ready || phase == .modelSelection }
     var canChangeModels: Bool { canChange && pendingAudio == nil && text.isEmpty }
     var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     func choose(_ choice: WhisperModel) {
-        guard canChangeModels, choice != model else { return }
+        guard canChangeModels, choice != model || phase == .modelSelection else { return }
         service.unload()
         model = choice
-        UserDefaults.standard.set(choice.rawValue, forKey: "mobileModel")
-        phase = .setup
+        phase = .loading
+        prepareModel()
+    }
+
+    /// The first launch and a model switch follow the same local-only path.
+    func prepareModel() {
+        guard phase == .loading, preparation == nil else { return }
+        let choice = model
         notice = nil
         needsPermission = false
-        if installed { load(download: false) }
-    }
-
-    private func prepareDirectory() throws {
-        var folder = root
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = true
-        try folder.setResourceValues(values)
-    }
-
-    func load(download: Bool) {
-        guard phase == .setup, download || installed else { return }
-        let choice = model
-        progress = download ? 0 : nil
-        phase = .loading
-        notice = nil
-        let token = UUID()
-        generation = token
-        installTask = Task { [self] in
+        preparation = Task {
             defer {
-                installTask = nil
+                preparation = nil
                 isCancelling = false
-                progress = nil
             }
             do {
                 try Task.checkCancellation()
-                try prepareDirectory()
-                if download {
-                    try await service.download(choice) { [weak self] fraction in
-                        Task { @MainActor in
-                            guard let self, self.generation == token, self.phase == .loading,
-                                  !self.isCancelling, fraction.isFinite else { return }
-                            self.progress = min(1, max(self.progress ?? 0, fraction))
-                        }
-                    }
-                } else {
-                    try await service.prepare(choice)
-                }
+                try await service.prepare(choice)
                 try Task.checkCancellation()
-                guard installed else { throw LocalTranscriptionError.modelMissing }
+                // Recover the last working choice at launch if a switch fails.
+                UserDefaults.standard.set(choice.rawValue, forKey: "mobileModel")
                 phase = .ready
             } catch {
                 service.unload()
-                phase = .setup
+                phase = .modelSelection
                 if Task.isCancelled {
-                    notice = "Vorgang abgebrochen. Du kannst es erneut versuchen."
+                    notice = "Vorbereitung abgebrochen. Wähle ein Sprachmodell aus."
                 } else if (error as? CocoaError)?.code == .fileWriteOutOfSpace {
-                    notice = "Der Speicher reicht nicht aus. Schaffe Platz oder wähle ein kleineres Modell."
+                    notice = "Zu wenig freier Speicher für die Vorbereitung. Schaffe Platz oder wähle Whisper Tiny."
                 } else if let local = error as? LocalTranscriptionError {
                     notice = local.localizedDescription
-                } else if download {
-                    notice = "Das Laden ist fehlgeschlagen. Prüfe Internetverbindung und freien Speicher und versuche es erneut."
                 } else {
-                    notice = "Das Modell konnte nicht geöffnet werden. Versuche es erneut oder lade es neu."
+                    notice = "Whisper \(choice.title) konnte nicht gestartet werden. Versuche es erneut oder wähle das andere Modell."
                 }
             }
         }
     }
 
-    func cancelDownload() {
+    func cancelPreparation() {
         guard phase == .loading, !isCancelling else { return }
         isCancelling = true
-        installTask?.cancel()
-    }
-
-    func removeModels() {
-        guard canChangeModels else { return }
-        service.unload()
-        do {
-            for choice in WhisperModel.allCases {
-                try service.remove(choice)
-            }
-            // Also clear partial downloads and unindexed cache files.
-            if FileManager.default.fileExists(atPath: root.path) {
-                try FileManager.default.removeItem(at: root)
-            }
-            try prepareDirectory()
-            notice = "Modelle und Sprachdaten gelöscht."
-        } catch {
-            notice = "Die Modelldateien konnten nicht vollständig entfernt werden. Versuche es erneut."
-        }
-        phase = .setup
-        needsPermission = false
-        showSettings = false
+        preparation?.cancel()
     }
 
     func refreshPermission() {
@@ -278,7 +226,7 @@ final class Dictation {
     }
 
     func discard() {
-        guard phase != .loading, phase != .setup, !isCancelling else { return }
+        guard phase != .loading, phase != .modelSelection, !isCancelling else { return }
         generation = UUID()
         if phase == .recording { endCapture() }
         pendingAudio = nil

@@ -171,7 +171,11 @@ final class AppModel {
     var statusDetail: String {
         switch phase {
         case .needsModel:
+            #if KLARZEILE_STORE
+            "Wechsle das Modell in den Einstellungen oder installiere Klarzeile erneut."
+            #else
             "Lade einmalig ein Modell. Danach funktioniert alles offline."
+            #endif
         case .loadingModel:
             "Core ML optimiert das Modell für diesen Mac."
         case .ready:

@@ -1,0 +1,46 @@
+Klarzeile · Zusätzliche Modellquellen und Lizenzen für den Mac
+
+Zu den Modellen in Modellhinweise.txt kommen auf dem Mac die folgenden
+Dateien hinzu. Klarzeile liefert die ausgewählten Dateien aus den genannten
+Argmax-, OpenAI- und MLX-Versionen unverändert mit.
+
+Whisper Large v3 Turbo
+
+Das Core-ML-Modell openai_whisper-large-v3-v20240930_626MB stammt von
+Argmax und basiert auf Whisper von OpenAI. Die MIT-Lizenztexte für das
+Ausgangsmodell und die Core-ML-Fassung liegen als OpenAI-Whisper-MIT.txt
+und Argmax-MIT.txt bei.
+
+https://huggingface.co/argmaxinc/whisperkit-coreml/tree/0f63a7800b00dd0226abd051b906c246e1907482/openai_whisper-large-v3-v20240930_626MB
+
+Die Dateien config.json, tokenizer.json und tokenizer_config.json stammen
+aus openai/whisper-large-v3. Die Modellkarte nennt die Apache License,
+Version 2.0. Der vollständige Text liegt als Apache-2.0.txt bei.
+
+https://huggingface.co/openai/whisper-large-v3/tree/06f233fe06e710322aca913c1bc4249a0d71fce1
+
+Gemma 4 E2B IT für die Textüberarbeitung
+
+Google DeepMind hat das Ausgangsmodell Gemma 4 E2B IT unter der Apache
+License, Version 2.0 veröffentlicht. Der vollständige Text liegt als
+Apache-2.0.txt bei.
+
+https://huggingface.co/google/gemma-4-E2B-it/tree/70af34e20bd4b7a91f0de6b22675850c43922a03
+https://gemma.ai/resources/apache-2/
+
+Die MLX Community hat dieses Modell für Apple Silicon in das MLX-Format
+konvertiert und auf 4 Bit quantisiert. Gegenüber der Google-Version
+unterscheiden sich model.safetensors, config.json, processor_config.json
+und tokenizer_config.json. Hinzu kommt model.safetensors.index.json.
+Die Dateien chat_template.jinja, generation_config.json und tokenizer.json
+sind mit den Google-Originalen identisch.
+
+https://huggingface.co/mlx-community/gemma-4-e2b-it-4bit/tree/238767527555cb75a05732a84dff5d6ba0dd6809
+
+Die Modellkarte der MLX-Fassung trägt den Lizenzvermerk „gemma“. Googles
+Gemma Terms of Use gelten für die in ihrem Anhang aufgelisteten Modelle.
+Für Gemma 4 verweisen sie ausdrücklich auf die Apache License, Version 2.0.
+Das MLX-Repository enthält in dieser Version keinen gesonderten Lizenztext
+für die Konvertierung.
+
+https://gemma.ai/resources/terms/

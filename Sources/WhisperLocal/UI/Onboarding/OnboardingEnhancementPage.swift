@@ -91,18 +91,28 @@ struct OnboardingEnhancementPage: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
+                #if KLARZEILE_STORE
+                Button("Erneut versuchen") { model.enhancement.prepare() }
+                #else
                 downloadButton(title: "Erneut laden (ca. 3,6 GB)")
+                #endif
             }
         case .notInstalled:
+            #if KLARZEILE_STORE
+            Text("Gemma ist beschädigt. Du kannst ohne Textverbesserung diktieren oder Klarzeile erneut installieren.")
+                .foregroundStyle(.orange)
+            #else
             VStack(spacing: 7) {
                 downloadButton(title: "Gemma 4 einmalig laden")
                 Text("Etwa 3,6 GB Download · danach kein Internet erforderlich")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+            #endif
         }
     }
 
+    #if !KLARZEILE_STORE
     private func downloadButton(title: String) -> some View {
         Button(title, systemImage: "arrow.down.circle.fill") {
             model.enhancement.prepare(allowDownload: true)
@@ -110,6 +120,7 @@ struct OnboardingEnhancementPage: View {
         .buttonStyle(.borderedProminent)
         .controlSize(.large)
     }
+    #endif
 }
 
 private struct EnhancementCapability: View {

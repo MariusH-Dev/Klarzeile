@@ -32,6 +32,20 @@ struct OnboardingModelPage: View {
 
     @ViewBuilder
     private var modelStatus: some View {
+        #if KLARZEILE_STORE
+        if case .loadingModel = model.phase {
+            HStack {
+                ProgressView().controlSize(.small)
+                Text("Das mitgelieferte Modell wird für diesen Mac vorbereitet …")
+            }
+        } else if model.isModelInstalled {
+            Label("Alle drei Modelle sind in der App enthalten.", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(.green)
+        } else {
+            Text("Wähle ein anderes Modell oder installiere Klarzeile erneut.")
+                .foregroundStyle(.orange)
+        }
+        #else
         if case let .downloading(progress) = model.phase {
             VStack(spacing: 7) {
                 ProgressView(value: progress > 0 ? progress : nil)
@@ -81,6 +95,7 @@ struct OnboardingModelPage: View {
                     .foregroundStyle(.secondary)
             }
         }
+        #endif
     }
 }
 

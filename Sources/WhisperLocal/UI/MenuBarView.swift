@@ -29,9 +29,11 @@ struct MenuBarView: View {
                 }
             }
 
+            #if !KLARZEILE_STORE
             if !model.isModelInstalled {
                 ModelDownloadCard()
             }
+            #endif
 
             if let transcript = model.latestTranscript {
                 LatestTranscriptCard(transcript: transcript)
@@ -173,6 +175,7 @@ private struct PrimaryActionButton: View {
     }
 }
 
+#if !KLARZEILE_STORE
 private struct ModelDownloadCard: View {
     @Environment(AppModel.self) private var model
 
@@ -215,6 +218,8 @@ private struct ModelDownloadCard: View {
         .background(.blue.opacity(0.08), in: .rect(cornerRadius: 12))
     }
 }
+
+#endif
 
 private struct LatestTranscriptCard: View {
     @Environment(AppModel.self) private var model
