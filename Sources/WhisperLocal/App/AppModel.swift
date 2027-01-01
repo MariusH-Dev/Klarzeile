@@ -25,6 +25,8 @@ final class AppModel {
         get { currentModel }
         set {
             guard !phase.isBusy, newValue != currentModel else { return }
+            session.discardRetry()
+            transcriptionService.unload()
             currentModel = newValue
             defaults.set(newValue.rawValue, forKey: DefaultsKey.selectedModel)
             isModelInstalled = transcriptionService.isInstalled(newValue)
@@ -66,7 +68,18 @@ final class AppModel {
     private(set) var launchAtLoginStatus: LaunchAtLoginStatus
     private(set) var lastLaunchAtLoginError: String?
     var audioLevels = Array(repeating: Float.zero, count: 28)
-    var transcripts: [Transcript] = []
+    private(set) var latestTranscript: Transcript?
+    private(set) var microphoneBlocked = false
+    let session = DictationSession()
+    private var downloadTask: Task<Void, Never>?
+    private var downloadID: UUID?
+    private(set) var cancellingDownload = false
+    var canCancelDownload: Bool { downloadTask != nil && !cancellingDownload }
+    var hasModelFiles: Bool {
+        // Refresh when a download or a cleanup changes the installation state.
+        _ = phase
+        return transcriptionService.hasLocalFiles(selectedModel)
+    }
 
     private let defaults: UserDefaults
     private let audioRecorder: AudioRecorder
@@ -111,6 +124,9 @@ final class AppModel {
         phase = initialModelInstalled ? .loadingModel : .needsModel
         refreshPermissions()
 
+        audioRecorder.interruptionHandler = { [weak self] in
+            self?.recordingInterrupted()
+        }
         audioRecorder.levelHandler = { [weak self] level in
             self?.appendAudioLevel(level)
         }
@@ -191,7 +207,9 @@ final class AppModel {
     }
 
     func refreshPermissions() {
-        hasMicrophonePermission = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        let status = AVCaptureDevice.authorizationStatus(for: .audio)
+        hasMicrophonePermission = status == .authorized
+        microphoneBlocked = status == .denied || status == .restricted
         hasAccessibilityPermission = insertionService.isAccessibilityTrusted
     }
 
@@ -264,51 +282,101 @@ final class AppModel {
     }
 
     func toggleRecording() {
+        guard !session.isBusy else { return }
         switch phase {
         case .ready:
             beginRecording()
         case .recording:
             finishRecording()
         case .failed:
+            if let audio = session.retry {
+                // A retry never pastes into the previously focused field.
+                transcribe(audio, target: nil)
+                return
+            }
             guard isModelInstalled else {
                 phase = .needsModel
                 return
             }
-            phase = .loadingModel
-            Task { [weak self] in await self?.prepareSelectedModel() }
+            refreshPermissions()
+            if microphoneBlocked {
+                requestMicrophonePermission()
+            } else {
+                beginRecording()
+            }
         case .needsModel, .loadingModel, .startingRecording, .transcribing, .enhancing, .downloading:
             break
         }
     }
 
     func downloadSelectedModel() {
-        guard !phase.isBusy else { return }
+        guard !phase.isBusy, !isModelInstalled else { return }
+        session.discardRetry()
         phase = .downloading(0)
         let model = selectedModel
-
-        Task { [weak self] in
+        let id = UUID()
+        downloadID = id
+        downloadTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                downloadID = nil
+                downloadTask = nil
+                cancellingDownload = false
+            }
             do {
+                try Task.checkCancellation()
                 try await transcriptionService.download(model) { [weak self] progress in
                     Task { @MainActor in
-                        guard let self, self.selectedModel == model else { return }
+                        guard let self, self.downloadID == id, !self.cancellingDownload else { return }
                         guard case .downloading = self.phase else { return }
                         self.phase = AppPhase.modelDownloadPhase(for: progress)
                     }
                 }
-                guard selectedModel == model else { return }
+                try Task.checkCancellation()
                 isModelInstalled = transcriptionService.isInstalled(model)
                 phase = isModelInstalled ? .ready : .failed(LocalTranscriptionError.modelMissing.localizedDescription)
             } catch {
-                phase = .failed(error.localizedDescription)
+                if Task.isCancelled {
+                    transcriptionService.unload()
+                    phase = .needsModel
+                } else {
+                    phase = .failed(error.localizedDescription)
+                }
             }
         }
     }
 
+    func cancelDownload() {
+        guard canCancelDownload else { return }
+        cancellingDownload = true
+        downloadTask?.cancel()
+    }
+
+    func removeSelectedModel() {
+        guard !phase.isBusy, !session.isBusy else { return }
+        session.discardRetry()
+        do {
+            try transcriptionService.remove(selectedModel)
+            isModelInstalled = false
+            phase = .needsModel
+        } catch {
+            isModelInstalled = transcriptionService.isInstalled(selectedModel)
+            phase = .failed(error.localizedDescription)
+        }
+    }
+
     func requestMicrophonePermission() {
+        refreshPermissions()
+        if microphoneBlocked {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
+                NSWorkspace.shared.open(url)
+            }
+            return
+        }
         Task { [weak self] in
             guard let self else { return }
-            hasMicrophonePermission = await audioRecorder.requestPermission()
+            _ = await audioRecorder.requestPermission()
+            refreshPermissions()
         }
     }
 
@@ -321,9 +389,16 @@ final class AppModel {
         do {
             try insertionService.copyToPasteboard(text)
             lastInsertionWarning = nil
+            recordingHUD.present(.copied)
         } catch {
             lastInsertionWarning = error.localizedDescription
+            recordingHUD.present(.copyFailed)
         }
+    }
+
+    func clearTranscript() {
+        latestTranscript = nil
+        lastInsertionWarning = nil
     }
 
     private func prepareSelectedModel() async {
@@ -341,77 +416,107 @@ final class AppModel {
         insertionTarget = insertAutomatically ? insertionService.captureTarget() : nil
         lastInsertionWarning = nil
         audioLevels = Array(repeating: 0, count: audioLevels.count)
-
-        Task { [weak self] in
+        session.run { [weak self] in
             guard let self else { return }
+            defer { refreshPermissions() }
             do {
                 try await audioRecorder.start()
+                try Task.checkCancellation()
                 phase = .recording
             } catch {
+                guard !Task.isCancelled else { return }
+                insertionTarget = nil
                 phase = .failed(error.localizedDescription)
+                recordingHUD.present(.startFailed)
             }
+        } onCancel: { [weak self] in self?.resetAfterCancel() }
+    }
+
+    func discardDictation() {
+        if session.isBusy {
+            session.cancel()
+        } else if phase == .recording || session.retry != nil {
+            resetAfterCancel()
         }
+    }
+
+    private func resetAfterCancel() {
+        audioRecorder.cancel()
+        insertionTarget = nil
+        session.discardRetry()
+        phase = isModelInstalled ? .ready : .needsModel
+        recordingHUD.present(.discarded)
+    }
+
+    private func recordingInterrupted() {
+        guard phase == .recording else { return }
+        insertionTarget = nil
+        if let audio = try? audioRecorder.stop() {
+            session.offerRetry(audio)
+        }
+        phase = .failed("Das Mikrofon hat die Aufnahme unterbrochen. Der Text wurde nicht kopiert.")
+        recordingHUD.present(.interrupted)
     }
 
     private func finishRecording() {
+        let target = insertionTarget
+        insertionTarget = nil
         do {
-            let recording = try audioRecorder.stop()
-            phase = .transcribing
-            let model = selectedModel
-            let selectedLanguage = language
-            let target = insertionTarget
-            insertionTarget = nil
-
-            Task { [weak self] in
-                guard let self else { return }
-                do {
-                    let rawText = try await transcriptionService.transcribe(
-                        recording.samples,
-                        model: model,
-                        language: selectedLanguage
-                    )
-                    if enhancement.enabled { phase = .enhancing }
-                    let enhanced = await enhancement.enhance(rawText)
-                    transcripts.insert(
-                        Transcript(
-                            text: enhanced.text,
-                            originalText: enhanced.originalText,
-                            duration: recording.duration
-                        ),
-                        at: 0
-                    )
-                    if transcripts.count > 10 {
-                        transcripts.removeLast(transcripts.count - 10)
-                    }
-
-                    await deliverTranscript(enhanced.text, to: target)
-                    phase = .ready
-                } catch {
-                    phase = .failed(error.localizedDescription)
-                }
-            }
+            transcribe(try audioRecorder.stop(), target: target)
         } catch {
             phase = .failed(error.localizedDescription)
+            recordingHUD.present(.noSpeech)
         }
     }
 
-    private func deliverTranscript(_ text: String, to target: TextInsertionTarget?) async {
-        if insertAutomatically {
+    private func transcribe(_ audio: RecordedAudio, target: TextInsertionTarget?) {
+        phase = .transcribing
+        let model = selectedModel
+        let selectedLanguage = language
+        session.run { [weak self] in
+            guard let self else { return }
             do {
+                let rawText = try await transcriptionService.transcribe(
+                    audio.samples, model: model, language: selectedLanguage
+                )
+                try Task.checkCancellation()
+                if enhancement.enabled { phase = .enhancing }
+                let enhanced = await enhancement.enhance(rawText, language: selectedLanguage)
+                guard session.beginDelivery() else { return }
+                latestTranscript = Transcript(
+                    text: enhanced.text, originalText: enhanced.originalText, duration: audio.duration
+                )
+                let outcome = await deliverTranscript(enhanced.text, to: target)
+                phase = .ready
+                recordingHUD.present(outcome)
+            } catch {
+                guard !Task.isCancelled else { return }
+                session.offerRetry(audio)
+                phase = .failed(error.localizedDescription)
+                if case LocalTranscriptionError.emptyTranscript = error {
+                    recordingHUD.present(.noSpeech)
+                } else {
+                    recordingHUD.present(.transcriptionFailed)
+                }
+            }
+        } onCancel: { [weak self] in self?.resetAfterCancel() }
+    }
+
+    private func deliverTranscript(_ text: String, to target: TextInsertionTarget?) async -> DictationNotice {
+        lastInsertionWarning = nil
+        do {
+            if insertAutomatically, let target {
                 _ = try await insertionService.insert(text, into: target)
-                lastInsertionWarning = nil
-            } catch TextInsertionError.clipboardFailed {
-                lastInsertionWarning = TextInsertionError.clipboardFailed.localizedDescription
-            } catch {
-                lastInsertionWarning = "Text wurde ins Clipboard kopiert, konnte aber nicht automatisch eingefügt werden: \(error.localizedDescription)"
+                return .pasteRequested
             }
-        } else {
-            do {
-                try insertionService.copyToPasteboard(text)
-                lastInsertionWarning = nil
-            } catch {
-                lastInsertionWarning = error.localizedDescription
-            }
+            try insertionService.copyToPasteboard(text)
+            return .copied
+        } catch TextInsertionError.clipboardFailed {
+            lastInsertionWarning = TextInsertionError.clipboardFailed.localizedDescription
+            return .copyFailed
+        } catch {
+            lastInsertionWarning = "Automatisches Einfügen fehlgeschlagen. Prüfe das letzte Diktat im Menü."
+            return .pasteFailed
         }
     }
 

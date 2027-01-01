@@ -2,11 +2,31 @@ import AppKit
 import Observation
 import SwiftUI
 
+enum DictationNotice: String {
+    case copied = "Kopiert · Mit ⌘V einfügen"
+    case pasteRequested = "Einfügen ausgelöst"
+    case copyFailed = "Kopieren fehlgeschlagen"
+    case pasteFailed = "Einfügen fehlgeschlagen"
+    case noSpeech = "Nichts erkannt"
+    case transcriptionFailed = "Transkription fehlgeschlagen"
+    case startFailed = "Mikrofon nicht verfügbar"
+    case interrupted = "Aufnahme unterbrochen"
+    case discarded = "Diktat verworfen"
+
+    var isError: Bool {
+        switch self {
+        case .copied, .pasteRequested, .discarded: false
+        default: true
+        }
+    }
+}
+
 @Observable
 @MainActor
 private final class RecordingHUDState {
     var phase: AppPhase = .ready
     var shortcut = ""
+    var notice: DictationNotice?
     var levels = Array(repeating: Float.zero, count: 24)
 }
 
@@ -14,8 +34,24 @@ private final class RecordingHUDState {
 final class RecordingHUDController {
     private let state = RecordingHUDState()
     private var panel: NSPanel?
+    private var dismissal: Task<Void, Never>?
+
+    func present(_ notice: DictationNotice) {
+        guard !state.phase.isBusy else { return }
+        dismissal?.cancel()
+        state.notice = notice
+        show()
+        AccessibilityNotification.Announcement(notice.rawValue).post()
+        dismissal = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(notice.isError ? 4 : 2)) }
+            catch { return }
+            self?.hide()
+        }
+    }
 
     func update(for phase: AppPhase, shortcut: String) {
+        dismissal?.cancel()
+        state.notice = nil
         state.shortcut = shortcut
         state.phase = phase
         switch phase {
@@ -33,26 +69,11 @@ final class RecordingHUDController {
     private func show() {
         let panel = panel ?? makePanel()
         position(panel)
-        guard !panel.isVisible else { return }
-
-        panel.alphaValue = 0
-        panel.orderFrontRegardless()
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0.16
-            panel.animator().alphaValue = 1
-        }
+        if !panel.isVisible { panel.orderFrontRegardless() }
     }
 
     private func hide() {
-        guard let panel, panel.isVisible else { return }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.14
-            panel.animator().alphaValue = 0
-        }, completionHandler: {
-            Task { @MainActor in
-                panel.orderOut(nil)
-            }
-        })
+        panel?.orderOut(nil)
     }
 
     private func makePanel() -> NSPanel {
@@ -98,13 +119,17 @@ private struct RecordingHUDView: View {
 
                 if isRecording {
                     compactWaveform
+                } else if let notice = state.notice {
+                    if notice.isError {
+                        Text("Details im Klarzeile-Menü").font(.caption2).foregroundStyle(.secondary)
+                    }
                 } else {
                     ProgressView()
                         .controlSize(.small)
                 }
             }
             Spacer(minLength: 0)
-            Text(state.shortcut)
+            Text(state.notice == nil ? state.shortcut : "")
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .font(.caption2.monospaced())
@@ -129,7 +154,8 @@ private struct RecordingHUDView: View {
     }
 
     private var statusTitle: String {
-        switch state.phase {
+        if let notice = state.notice { return notice.rawValue }
+        return switch state.phase {
         case .recording:
             "Aufnahme läuft"
         case .enhancing:
@@ -141,7 +167,12 @@ private struct RecordingHUDView: View {
 
     @ViewBuilder
     private var statusIcon: some View {
-        if isRecording {
+        if let notice = state.notice {
+            Image(systemName: notice.isError ? "exclamationmark.triangle.fill" :
+                    (notice == .discarded ? "trash" : "checkmark.circle.fill"))
+                .foregroundStyle(notice.isError ? .orange : .teal)
+                .font(.title2)
+        } else if isRecording {
             Image(systemName: "mic.fill")
                 .foregroundStyle(.white)
                 .frame(width: 30, height: 30)

@@ -5,7 +5,7 @@
 [GitHub Actions](.github/workflows/ci.yml) prüft Pull Requests nach `main`, Änderungen auf `main`, Tags wie `v0.1.0` und manuell gestartete Builds. Für den Branch-Schutz auf `main` sind zwei Statusprüfungen erforderlich.
 
 - **Gitleaks** scannt die vollständige ausgecheckte Historie einschließlich Branches, Tags und Merge-Commits. Die Ausgabe verbirgt gefundene Geheimnisse.
-- **macOS** startet nach erfolgreichem Scan. Der Job führt die Swift-Tests mit Xcode 26.6 und `Package.resolved` aus, baut beide Varianten der App und prüft Signaturen, Architektur, MLX-Shader und das Sandbox-Entitlement. Vor der Auslieferung von Testpaketen wiederholt er die Tests mit `-Xswiftc -DKLARZEILE_STORE`.
+- **macOS** startet nach erfolgreichem Scan. Der Job führt die Swift-Tests mit Xcode 26.6 und `Package.resolved` aus, baut beide Varianten der App und prüft Signaturen, Architektur, MLX-Shader und das Sandbox-Entitlement. Er führt bei jedem Pull Request auch die Store-Tests mit `-Xswiftc -DKLARZEILE_STORE` aus und kompiliert das iPhone-Release ohne Signatur.
 
 Die [Dependabot-Konfiguration](.github/dependabot.yml) prüft wöchentlich Updates für GitHub Actions und Swift-Pakete. Bei einem Gitleaks-Update die Version und den SHA-256-Wert des offiziellen Linux-x64-Archivs im Workflow gemeinsam aktualisieren.
 

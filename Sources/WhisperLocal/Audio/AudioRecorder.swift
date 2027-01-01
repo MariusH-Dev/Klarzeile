@@ -27,7 +27,10 @@ struct RecordedAudio: Sendable {
 final class AudioRecorder {
     var levelHandler: (@MainActor @Sendable (Float) -> Void)?
 
+    var interruptionHandler: (@MainActor @Sendable () -> Void)?
     private let engine = AVAudioEngine()
+    private var configurationObserver: NSObjectProtocol?
+    private var recordingID: UUID?
     private var accumulator: SampleAccumulator?
     private var sourceSampleRate = 0.0
     var isRecording: Bool { accumulator != nil }
@@ -53,6 +56,7 @@ final class AudioRecorder {
         guard await requestPermission() else {
             throw AudioRecorderError.microphoneDenied
         }
+        try Task.checkCancellation()
         // A second hotkey press may have arrived while permission was pending.
         guard !isRecording else { return }
 
@@ -76,6 +80,16 @@ final class AudioRecorder {
             engine.prepare()
             try engine.start()
             self.accumulator = accumulator
+            let id = UUID()
+            recordingID = id
+            configurationObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    guard let self, self.recordingID == id else { return }
+                    self.interruptionHandler?()
+                }
+            }
         } catch {
             input.removeTap(onBus: 0)
             engine.reset()
@@ -83,15 +97,29 @@ final class AudioRecorder {
         }
     }
 
+    func cancel() {
+        guard isRecording else { return }
+        stopEngine()
+    }
+
+    private func stopEngine() {
+        recordingID = nil
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+            self.configurationObserver = nil
+        }
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        engine.reset()
+        accumulator = nil
+    }
+
     func stop() throws -> RecordedAudio {
         guard let accumulator else {
             throw AudioRecorderError.noAudioCaptured
         }
 
-        engine.stop()
-        engine.inputNode.removeTap(onBus: 0)
-        engine.reset()
-        self.accumulator = nil
+        stopEngine()
 
         let rawSamples = accumulator.takeSamples()
         guard !rawSamples.isEmpty else {

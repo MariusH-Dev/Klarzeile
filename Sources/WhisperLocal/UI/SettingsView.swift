@@ -4,6 +4,18 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
 
+    @State private var removal: Removal?
+    private enum Removal: Identifiable {
+        case whisper(WhisperModel)
+        case gemma
+        var id: String {
+            switch self {
+            case .whisper(let model): model.title
+            case .gemma: "Gemma 4"
+            }
+        }
+    }
+
     var body: some View {
         @Bindable var model = model
 
@@ -21,6 +33,18 @@ struct SettingsView: View {
                             }
                         }
                         .disabled(model.phase.isBusy)
+
+                        if model.hasModelFiles {
+                            Button("\(model.selectedModel.title) löschen", role: .destructive) {
+                                removal = .whisper(model.selectedModel)
+                            }
+                            .disabled(model.phase.isBusy)
+                        }
+                        if !model.isModelInstalled && !model.phase.isBusy {
+                            Button("Modell laden (\(model.selectedModel.downloadSize))", action: model.downloadSelectedModel)
+                        } else if model.canCancelDownload {
+                            Button("Download abbrechen", action: model.cancelDownload)
+                        }
 
                         Picker("Sprache", selection: $model.language) {
                             ForEach(TranscriptionLanguage.allCases) { language in
@@ -44,6 +68,13 @@ struct SettingsView: View {
 
                         if model.enhancementEnabled {
                             EnhancementSettingsStatus()
+                        }
+                        if model.enhancement.hasLocalFiles {
+                            Button("Gemma 4 löschen", role: .destructive) { removal = .gemma }
+                                .disabled(!model.enhancement.canDeleteModel || model.phase.isBusy)
+                        }
+                        if let error = model.enhancement.deletionError {
+                            Text(error).font(.caption).foregroundStyle(.orange)
                         }
                     }
 
@@ -92,6 +123,7 @@ struct SettingsView: View {
                         PermissionRow(
                             title: "Mikrofon",
                             detail: "Für lokale Audioaufnahme",
+                            actionTitle: model.microphoneBlocked ? "Einstellungen öffnen" : "Erlauben",
                             isGranted: model.hasMicrophonePermission,
                             action: model.requestMicrophonePermission
                         )
@@ -115,11 +147,30 @@ struct SettingsView: View {
                         if let url = URL(string: "https://github.com/MariusH-Dev/Klarzeile/blob/main/PRIVACY.md") {
                             Link("Datenschutzerklärung", destination: url)
                         }
+                        if let url = URL(string: "https://github.com/MariusH-Dev/Klarzeile/blob/main/SUPPORT.md") {
+                            Link("Hilfe und Kontakt", destination: url)
+                        }
                     }
                 }
                 .formStyle(.grouped)
                 .padding()
             }
+        }
+        .alert(item: $removal) { item in
+            Alert(title: Text("\(item.id) löschen?"),
+                  message: Text("Die lokalen Modelldateien werden entfernt. Für eine erneute Nutzung ist ein Download erforderlich."),
+                  primaryButton: .destructive(Text("Löschen")) {
+                      guard !model.phase.isBusy else { return }
+                      switch item {
+                      case .whisper(let selected):
+                          if model.selectedModel == selected { model.removeSelectedModel() }
+                      case .gemma:
+                          Task { await model.enhancement.deleteModel() }
+                      }
+                  }, secondaryButton: .cancel(Text("Abbrechen")))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshPermissions()
         }
         .scenePadding()
         .frame(width: 520, height: 410)
@@ -136,10 +187,11 @@ private struct EnhancementSettingsStatus: View {
     var body: some View {
         switch model.enhancement.phase {
         case .notInstalled:
-            Button("Gemma 4 laden", systemImage: "arrow.down.circle") {
+            Button("Gemma 4 laden (ca. 3,6 GB)", systemImage: "arrow.down.circle") {
                 model.enhancement.prepare(allowDownload: true)
             }
         case let .downloading(progress):
+            Button("Download abbrechen", action: model.enhancement.cancelDownload)
             LabeledContent("Gemma 4 wird geladen") {
                 ProgressView(value: progress > 0 ? progress : nil)
                     .frame(width: 120)
@@ -158,7 +210,7 @@ private struct EnhancementSettingsStatus: View {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.orange)
-                Button("Download erneut prüfen") {
+                Button("Erneut laden (ca. 3,6 GB)") {
                     model.enhancement.prepare(allowDownload: true)
                 }
             }
@@ -169,6 +221,7 @@ private struct EnhancementSettingsStatus: View {
 private struct PermissionRow: View {
     let title: String
     let detail: String
+    var actionTitle = "Erlauben"
     let isGranted: Bool
     let action: () -> Void
 
@@ -185,7 +238,7 @@ private struct PermissionRow: View {
                 Label("Erlaubt", systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             } else {
-                Button("Erlauben", action: action)
+                Button(actionTitle, action: action)
             }
         }
     }

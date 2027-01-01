@@ -25,12 +25,24 @@ actor LocalEnhancementService: EnhancementService {
     private let cache: HubCache
     private var modelContainer: ModelContainer?
 
-    init(cacheDirectory: URL = URL.applicationSupportDirectory
-        .appending(path: "Klarzeile/Models/Gemma4", directoryHint: .isDirectory)) {
-        cache = HubCache(cacheDirectory: cacheDirectory)
+    init(modelsDirectory: URL = URL.applicationSupportDirectory
+        .appending(path: "Klarzeile/Models", directoryHint: .isDirectory)) {
+        cache = HubCache(cacheDirectory: modelsDirectory.appending(path: "Gemma4", directoryHint: .isDirectory))
     }
 
     nonisolated var isInstalled: Bool { localDirectory != nil }
+    // Include interrupted downloads and unreadable snapshots in storage management.
+    nonisolated var hasLocalFiles: Bool {
+        FileManager.default.fileExists(atPath: cache.cacheDirectory.path)
+    }
+
+    func deleteModel() throws {
+        unload()
+        guard hasLocalFiles else { return }
+        // Only this app's dedicated Gemma directory. Never follow a snapshot link
+        // or a revision from the cache to determine what should be removed.
+        try FileManager.default.removeItem(atPath: cache.cacheDirectory.path)
+    }
 
     // Treat missing files and dangling snapshot symlinks as an incomplete install.
     // A previous launch's UserDefaults flag cannot establish readiness.
@@ -53,6 +65,7 @@ actor LocalEnhancementService: EnhancementService {
         allowDownload: Bool,
         progressHandler: @Sendable @escaping (Double) -> Void = { _ in }
     ) async throws {
+        try Task.checkCancellation()
         guard modelContainer == nil else { return }
 
         var configuration = LLMRegistry.gemma4_e2b_it_4bit
@@ -64,15 +77,22 @@ actor LocalEnhancementService: EnhancementService {
             configuration.id = .directory(directory)
         }
         let hubClient = HubClient(host: HubClient.defaultHost, bearerToken: nil, cache: cache)
-        modelContainer = try await LLMModelFactory.shared.loadContainer(
+        let container = try await LLMModelFactory.shared.loadContainer(
             from: #hubDownloader(hubClient),
             using: #huggingFaceTokenizerLoader(),
             configuration: configuration,
-            progressHandler: { progress in progressHandler(progress.fractionCompleted) }
+            progress: .download { progress in progressHandler(progress.fractionCompleted) }
         )
+        try Task.checkCancellation()
+        modelContainer = container
     }
 
-    func enhance(_ transcript: String) async throws -> String {
+    func unload() {
+        modelContainer = nil
+    }
+
+    func enhance(_ transcript: String, language: TranscriptionLanguage) async throws -> String {
+        try Task.checkCancellation()
         guard let modelContainer else {
             throw LocalEnhancementError.modelNotPrepared
         }
@@ -80,7 +100,7 @@ actor LocalEnhancementService: EnhancementService {
         let maximumTokens = max(96, min(1_024, transcript.count / 2 + 96))
         let session = ChatSession(
             modelContainer,
-            instructions: TranscriptEnhancementPrompt.instructions,
+            instructions: TranscriptEnhancementPrompt.instructions(for: language),
             generateParameters: GenerateParameters(
                 maxTokens: maximumTokens,
                 maxKVSize: 2_048,
@@ -93,6 +113,7 @@ actor LocalEnhancementService: EnhancementService {
         var output = ""
         var finished = false
         for try await event in stream {
+            try Task.checkCancellation()
             switch event {
             case .chunk(let text):
                 output += text
@@ -100,10 +121,14 @@ actor LocalEnhancementService: EnhancementService {
                 // Never paste a partial dictation after hitting the token limit.
                 guard case .stop = completion.stopReason else { throw LocalEnhancementError.invalidOutput }
                 finished = true
-            case .toolCall:
+            case .reasoning, .steering:
+                // Only answer text belongs in the transcript.
+                continue
+            case .toolCall, .rejectedToolCall:
                 throw LocalEnhancementError.invalidOutput
             }
         }
+        try Task.checkCancellation()
         guard finished else { throw LocalEnhancementError.invalidOutput }
         return try TranscriptEnhancementPrompt.sanitizedOutput(output, comparedTo: transcript)
     }

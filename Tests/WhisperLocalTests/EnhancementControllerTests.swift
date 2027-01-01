@@ -6,6 +6,7 @@ import Testing
 struct EnhancementControllerTests {
     private actor Model: EnhancementService {
         nonisolated let isInstalled: Bool
+        nonisolated var hasLocalFiles: Bool { isInstalled }
         private(set) var preparations: [Bool] = []
         private var failOnce: Bool
         private var failPreparation: Bool
@@ -25,13 +26,94 @@ struct EnhancementControllerTests {
             }
         }
 
-        func enhance(_ transcript: String) throws -> String {
+        func unload() {}
+        func deleteModel() {}
+
+        func enhance(_ transcript: String, language: TranscriptionLanguage) throws -> String {
             if failOnce {
                 failOnce = false
                 throw LocalEnhancementError.invalidOutput
             }
             return "Bereinigt"
         }
+    }
+
+    private actor DelayedModel: EnhancementService {
+        nonisolated let isInstalled: Bool
+        nonisolated let hasLocalFiles = true
+        private(set) var deleted = false
+        nonisolated let started = AsyncStream.makeStream(of: Void.self)
+        nonisolated let finished = AsyncStream.makeStream(of: Bool.self)
+        nonisolated let unloaded = AsyncStream.makeStream(of: Void.self)
+
+        init(installed: Bool) { isInstalled = installed }
+
+        func prepare(allowDownload: Bool, progressHandler: @escaping @Sendable (Double) -> Void) async {
+            if allowDownload {
+                await pause()
+                progressHandler(1)
+            }
+        }
+
+        func enhance(_ transcript: String, language: TranscriptionLanguage) async -> String {
+            await pause()
+            return "Verspätete Antwort"
+        }
+
+        func unload() { unloaded.continuation.yield(()) }
+        func deleteModel() { deleted = true }
+
+        private func pause() async {
+            started.continuation.yield(())
+            // Simulate a library that still returns a result after cancellation.
+            try? await Task.sleep(for: .seconds(5))
+            finished.continuation.yield(Task.isCancelled)
+        }
+    }
+
+    @Test("Stopping a download cancels work and ignores late callbacks", arguments: [true, false])
+    func stopDownload(disable: Bool) async {
+        let model = DelayedModel(installed: false)
+        let controller = EnhancementController(service: model, enabled: true)
+        var started = model.started.stream.makeAsyncIterator()
+        var finished = model.finished.stream.makeAsyncIterator()
+        var unloaded = model.unloaded.stream.makeAsyncIterator()
+        controller.prepare(allowDownload: true)
+        _ = await started.next()
+        #expect(!controller.canDeleteModel)
+        await controller.deleteModel()
+        #expect(await !model.deleted)
+        if disable {
+            controller.enabled = false
+        } else {
+            controller.cancelDownload()
+        }
+        #expect(!controller.canDeleteModel)
+        #expect(await finished.next() == true)
+        _ = await unloaded.next()
+        #expect(controller.phase == .notInstalled)
+        #expect(controller.warning == nil)
+        #expect(controller.enabled == !disable)
+    }
+
+    @Test("A quick off/on discards a late answer and releases the previous model")
+    func staleAnswer() async {
+        let model = DelayedModel(installed: true)
+        let controller = EnhancementController(service: model, enabled: true)
+        var started = model.started.stream.makeAsyncIterator()
+        var finished = model.finished.stream.makeAsyncIterator()
+        var unloaded = model.unloaded.stream.makeAsyncIterator()
+        let answer = Task { await controller.enhance("Original") }
+        _ = await started.next()
+        #expect(!controller.canDeleteModel)
+        controller.enabled = false
+        controller.enabled = true
+        let result = await answer.value
+        #expect(await finished.next() == true)
+        _ = await unloaded.next()
+        #expect(result.text == "Original")
+        #expect(result.originalText == nil)
+        #expect(controller.warning == nil)
     }
 
     @Test("The first dictation joins one local load on relaunch")

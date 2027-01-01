@@ -35,6 +35,8 @@ struct OnboardingModelPage: View {
         if case let .downloading(progress) = model.phase {
             VStack(spacing: 7) {
                 ProgressView(value: progress > 0 ? progress : nil)
+                Button(model.cancellingDownload ? "Wird abgebrochen …" : "Download abbrechen",
+                       action: model.cancelDownload).disabled(!model.canCancelDownload)
                 Text(model.statusDetail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -55,20 +57,20 @@ struct OnboardingModelPage: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Download abgeschlossen. Das Modell wird vorbereitet. Dieser Vorgang kann einige Minuten dauern.")
-        } else if case .failed(let message) = model.phase {
+        } else if case .failed(let message) = model.phase, !model.isModelInstalled {
             VStack(spacing: 7) {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
-                Button("Modell erneut laden", action: model.downloadSelectedModel)
+                Button("Erneut laden (\(model.selectedModel.downloadSize))", action: model.downloadSelectedModel)
             }
-        } else if model.canContinueAfterModelSetup {
+        } else if model.isModelInstalled {
             Label("Modell ist lokal installiert und einsatzbereit", systemImage: "checkmark.circle.fill")
                 .foregroundStyle(.green)
         } else if !model.phase.isBusy {
             VStack(spacing: 7) {
-                Button("Modell einmalig laden", systemImage: "arrow.down.circle.fill") {
+                Button("Modell laden (\(model.selectedModel.downloadSize))", systemImage: "arrow.down.circle.fill") {
                     model.downloadSelectedModel()
                 }
                 .buttonStyle(.borderedProminent)

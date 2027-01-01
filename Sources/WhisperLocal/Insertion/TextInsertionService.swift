@@ -75,32 +75,12 @@ final class TextInsertionService {
         category: "TextInsertion"
     )
     private let workspace: NSWorkspace
-    private var activationObserver: WorkspaceObserverToken?
-    private var lastExternalProcessIdentifier: pid_t?
-
     init(
         pasteboard: NSPasteboard = .general,
         workspace: NSWorkspace = .shared
     ) {
         self.pasteboard = pasteboard
         self.workspace = workspace
-
-        rememberExternalApplication(workspace.frontmostApplication)
-        let observer = workspace.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] notification in
-            guard let application = notification.userInfo?[NSWorkspace.applicationUserInfoKey]
-                as? NSRunningApplication else { return }
-            Task { @MainActor [weak self] in
-                self?.rememberExternalApplication(application)
-            }
-        }
-        activationObserver = WorkspaceObserverToken(
-            center: workspace.notificationCenter,
-            observer: observer
-        )
 
         logger.notice("Initialized; Accessibility trusted: \(AXIsProcessTrusted())")
     }
@@ -122,27 +102,16 @@ final class TextInsertionService {
             return nil
         }
 
-        if let target = focusedSystemTarget(), target.processIdentifier != getpid() {
-            lastExternalProcessIdentifier = target.processIdentifier
-            logger.notice("Captured system target for PID \(target.processIdentifier)")
-            return target
-        }
-
-        if let frontmostApplication = workspace.frontmostApplication,
-           frontmostApplication.processIdentifier != getpid() {
-            lastExternalProcessIdentifier = frontmostApplication.processIdentifier
-        }
-
-        guard let processIdentifier = lastExternalProcessIdentifier else {
-            logger.error("Target capture failed: no external application remembered")
-            return nil
-        }
-        guard let target = focusedTarget(for: processIdentifier) else {
-            logger.error("Target capture failed: no focused element for PID \(processIdentifier)")
-            return nil
-        }
-        logger.notice("Captured remembered target for PID \(processIdentifier)")
+        // A hotkey in our settings must never target a previously active app.
+        guard let frontmost = workspace.frontmostApplication,
+              let target = focusedSystemTarget(),
+              Self.canInsert(into: target.processIdentifier, frontmost: frontmost.processIdentifier)
+        else { return nil }
         return target
+    }
+
+    static func canInsert(into target: pid_t, frontmost: pid_t) -> Bool {
+        target == frontmost && target > 0 && target != getpid()
     }
 
     func insert(_ text: String, into target: TextInsertionTarget?) async throws -> TextInsertionResult {
@@ -172,17 +141,7 @@ final class TextInsertionService {
             throw TextInsertionError.insertionFailed
         }
 
-        // activate() can report false while macOS is still completing the
-        // activation, so wait briefly for the observed app state as well.
-        if !app.isActive {
-            guard workspace.frontmostApplication?.processIdentifier == getpid() else {
-                throw TextInsertionError.insertionFailed
-            }
-            app.activate()
-        }
-        for _ in 0..<10 where !app.isActive {
-            try await Task.sleep(for: .milliseconds(50))
-        }
+        guard app.isActive else { throw TextInsertionError.insertionFailed }
         try await Task.sleep(for: .milliseconds(80))
 
         guard let source = CGEventSource(stateID: .hidSystemState),
@@ -212,11 +171,6 @@ final class TextInsertionService {
         focusedTarget(from: AXUIElementCreateSystemWide())
     }
 
-    private func focusedTarget(for processIdentifier: pid_t) -> TextInsertionTarget? {
-        guard NSRunningApplication(processIdentifier: processIdentifier) != nil else { return nil }
-        return focusedTarget(from: AXUIElementCreateApplication(processIdentifier))
-    }
-
     private func focusedTarget(from ownerElement: AXUIElement) -> TextInsertionTarget? {
         var value: CFTypeRef?
         let status = AXUIElementCopyAttributeValue(
@@ -236,30 +190,5 @@ final class TextInsertionService {
 
         return TextInsertionTarget(element: element, processIdentifier: processIdentifier)
     }
-
-    private func rememberExternalApplication(_ application: NSRunningApplication?) {
-        guard let application,
-              application.processIdentifier != getpid(),
-              !application.isTerminated else {
-            return
-        }
-        lastExternalProcessIdentifier = application.processIdentifier
-    }
     #endif
 }
-
-#if !KLARZEILE_STORE
-private final class WorkspaceObserverToken: @unchecked Sendable {
-    private let center: NotificationCenter
-    private let observer: NSObjectProtocol
-
-    init(center: NotificationCenter, observer: NSObjectProtocol) {
-        self.center = center
-        self.observer = observer
-    }
-
-    deinit {
-        center.removeObserver(observer)
-    }
-}
-#endif

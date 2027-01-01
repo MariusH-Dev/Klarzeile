@@ -39,8 +39,8 @@ struct OnboardingEnhancementPage: View {
                     systemImage: "text.badge.minus"
                 )
                 EnhancementCapability(
-                    title: "Deutsch und Englisch",
-                    example: "Dasselbe lokale Modell erkennt beide Sprachen.",
+                    title: "Vier Sprachen",
+                    example: "Deutsch, Englisch, Französisch und Spanisch.",
                     systemImage: "character.book.closed.fill"
                 )
             }
@@ -64,6 +64,7 @@ struct OnboardingEnhancementPage: View {
         switch model.enhancement.phase {
         case let .downloading(progress):
             VStack(spacing: 7) {
+                Button("Download abbrechen", action: model.enhancement.cancelDownload)
                 ProgressView(value: progress > 0 ? progress : nil)
                 Text(progress > 0 ? "Gemma 4 wird geladen: \(Int(progress * 100)) %" : "Download wird vorbereitet …")
                     .font(.caption)
@@ -90,12 +91,12 @@ struct OnboardingEnhancementPage: View {
                     .font(.caption)
                     .foregroundStyle(.orange)
                     .lineLimit(2)
-                downloadButton(title: "Download erneut prüfen")
+                downloadButton(title: "Erneut laden (ca. 3,6 GB)")
             }
         case .notInstalled:
             VStack(spacing: 7) {
                 downloadButton(title: "Gemma 4 einmalig laden")
-                Text("Etwa 3,5 GB Download · danach kein Internet erforderlich")
+                Text("Etwa 3,6 GB Download · danach kein Internet erforderlich")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
