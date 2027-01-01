@@ -18,9 +18,11 @@ Erst wenn du „Text kopieren“ wählst, überträgt Klarzeile den Text in die 
 
 Auf beiden Geräten kann ein kopierter Text nach dem Löschen des Diktats oder Beenden der App in der Zwischenablage bleiben. Kopiere etwas anderes, um ihn dort zu ersetzen. Andere lokale Apps, etwa Zwischenablage-Manager, können eigene Kopien anlegen oder synchronisieren.
 
-## Downloads und Links
+## Sprachmodelle und externe Links
 
-Wenn du ein Modell lädst, rufen die eingebundenen Bibliotheken Modell- und Sprachdateien bei Hugging Face und dessen Auslieferungsdiensten ab. Dabei erhalten diese Dienste Verbindungsdaten wie deine IP-Adresse und die angeforderten Dateien. Auf dem Mac kann die Whisper-Bibliothek eine konfigurierte Hugging-Face-Anmeldung oder einen eigenen Downloadserver verwenden. Für die öffentlichen Modelle ist keine Anmeldung nötig. Weitere Informationen findest du bei [Hugging Face](https://huggingface.co/privacy).
+**App Store für iPhone und Mac** · Ab Version 0.2.0 (Build 3) sind die Modelle und Sprachdateien Teil der App. Die Einrichtung, die Spracherkennung und die optionale Textverbesserung auf dem Mac funktionieren bereits beim ersten Start offline. Klarzeile stellt dafür keine Verbindung zu Hugging Face her. Für die Installation und Aktualisierung über den App Store gelten die Datenschutzbestimmungen von Apple.
+
+**Mac-Direktversion und frühere Testversionen** · Wenn du hier ein Modell lädst, rufen die eingebundenen Bibliotheken Modell- und Sprachdateien bei Hugging Face und dessen Auslieferungsdiensten ab. Dabei erhalten diese Dienste Verbindungsdaten wie deine IP-Adresse und die angeforderten Dateien. In der Direktversion kann die Whisper-Bibliothek eine konfigurierte Hugging-Face-Anmeldung oder einen eigenen Downloadserver verwenden. Für die öffentlichen Modelle ist keine Anmeldung nötig. Weitere Informationen findest du bei [Hugging Face](https://huggingface.co/privacy).
 
 Öffnest du die Links zu dieser Erklärung oder zum Support, ruft dein Browser die Seite bei GitHub auf. Es gelten die [Datenschutzhinweise von GitHub](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
 
@@ -28,8 +30,8 @@ Wenn du ein Modell lädst, rufen die eingebundenen Bibliotheken Modell- und Spra
 
 - Einstellungen wie Modellwahl und Sprache bleiben lokal gespeichert. Auf dem Mac gehören auch Kurzbefehl und Einrichtungsstatus dazu. Den Start bei der Anmeldung kannst du dort in den Einstellungen ausschalten.
 - Unter „Datenschutz & Sicherheit“ kannst du Klarzeile den Mikrofonzugriff und auf dem Mac gegebenenfalls den Zugriff auf die Bedienungshilfen entziehen.
-- In den Einstellungen von Klarzeile kannst du auf dem Mac das ausgewählte Whisper-Modell und Gemma einzeln löschen. Auf dem iPhone kannst du alle Modelldateien entfernen. Die iPhone-App schließt diese Dateien vom Gerätebackup aus. Vor der nächsten Verwendung ist ein erneuter Download erforderlich.
-- Die Direktversion verwendet auf dem Mac `~/Library/Application Support/Klarzeile/Models`. Bei der Store-Version liegt der Ordner unter `~/Library/Containers/dev.marius.klarzeile/Data/Library/Application Support/Klarzeile/Models`.
+- Die Modelle der App-Store-Versionen werden zusammen mit der App entfernt. Mit der Modellwahl bestimmst du, welches Modell die App verwendet. In der Mac-Direktversion kannst du in den Einstellungen das ausgewählte Whisper-Modell und Gemma einzeln löschen. Vor der nächsten Verwendung lädst du sie erneut.
+- Die Direktversion verwendet auf dem Mac `~/Library/Application Support/Klarzeile/Models`. Wer frühere Testversionen benutzt hat, kann noch separat geladene Dateien im App-Container haben. Die neuen Store-Versionen verwenden ausschließlich die mitgelieferten Modelle.
 
 ## Betreiber und Kontakt
 

@@ -23,7 +23,6 @@ struct DictationView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var confirmClear = false
-    @State private var confirmModels = false
     @FocusState private var editing: Bool
     private var accent: Color { colorScheme == .dark ? mint : teal }
 
@@ -45,8 +44,10 @@ struct DictationView: View {
                         .accessibilityLabel("Einstellungen")
                         .disabled(!session.canChange)
                     }
-                    if session.phase == .setup || session.phase == .loading {
-                        setup
+                    if session.phase == .loading {
+                        preparation
+                    } else if session.phase == .modelSelection {
+                        hero("Sprachmodell wählen", subtitle: "Tiny und Small sind in der App enthalten. Beide funktionieren offline.")
                     } else if !session.text.isEmpty || editing {
                         editor
                     } else {
@@ -61,6 +62,9 @@ struct DictationView: View {
                                 }
                             }.frame(minHeight: 44)
                         }
+                    }
+                    if session.canChangeModels && !editing {
+                        modelChoices
                     }
                 }
                 .padding(.horizontal, 22)
@@ -89,7 +93,7 @@ struct DictationView: View {
         .confirmationDialog("Text verwerfen?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Text löschen", role: .destructive) { editing = false; session.discard() }
         }
-        .task { session.load(download: false) }
+        .task { session.prepareModel() }
         .onChange(of: lifecycle) { _, scene in
             if scene == .background { session.interrupted() }
             if scene == .active { session.refreshPermission() }
@@ -142,72 +146,50 @@ struct DictationView: View {
         .background(LinearGradient(colors: [ink, Color(red: 0.02, green: 0.2, blue: 0.28)], startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 28))
     }
 
-    @ViewBuilder private var setup: some View {
-        hero("Sprachmodell", subtitle: "Lade ein Modell einmal herunter. Danach kannst du auch ohne Internet diktieren.")
-        if session.phase == .loading {
-            VStack(alignment: .leading, spacing: 15) {
-                if session.isCancelling {
-                    ProgressView("Vorgang wird beendet …")
-                } else if let p = session.progress, p < 0.999 {
-                    Text("Whisper \(session.model.title) wird geladen").font(.headline)
-                    ProgressView(value: p > 0 ? p : nil)
-                        .accessibilityLabel("Download")
-                    Button("Download abbrechen", role: .cancel) { session.cancelDownload() }.frame(minHeight: 44)
-                } else {
-                    HStack {
-                        ProgressView()
-                        Text("Modell wird vorbereitet …").font(.headline)
-                    }
-                    Text("Beim ersten Mal kann das ein paar Minuten dauern. Lass die App geöffnet.").font(.callout)
-                    Button("Vorbereitung abbrechen", role: .cancel) { session.cancelDownload() }.frame(minHeight: 44)
-                }
-            }
+    @ViewBuilder private var preparation: some View {
+        hero("Whisper \(session.model.title)", subtitle: "Dein iPhone bereitet das Sprachmodell vor. Beim ersten Start kann das etwas dauern.")
+        if session.isCancelling {
+            ProgressView("Vorbereitung wird beendet …")
         } else {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("Sprachmodell wählen").font(.headline)
-                choice(.tiny, "Schnell für kurze Notizen")
-                choice(.small, "Genauer für längere Texte")
-            }
-            VStack(spacing: 12) {
-                if session.installed {
-                    primary("Vorhandenes Modell öffnen", icon: "checkmark") { session.load(download: false) }
-                } else {
-                    primary("\(session.model.title) laden · \(session.model.downloadSize)", icon: "arrow.down.circle.fill") { session.load(download: true) }
-                }
-                if !session.installed {
-                    Text("Beim Download erhält Hugging Face deine IP-Adresse und die angeforderten Dateinamen. Deine Aufnahmen bleiben auf dem iPhone.")
-                        .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                }
-                Link("Datenschutzerklärung", destination: privacyURL).frame(minHeight: 44)
-            }
+            ProgressView("Sprachmodell wird vorbereitet …")
+            Button("Vorbereitung abbrechen", role: .cancel) { session.cancelPreparation() }
+                .frame(maxWidth: .infinity, minHeight: 44)
         }
     }
 
-    private func choice(_ option: WhisperModel, _ detail: String) -> some View {
-        let active = session.model == option
-        return Button {
-            session.choose(option)
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: active ? "checkmark.circle.fill" : "circle")
-                    .font(.title2).foregroundStyle(active ? accent : .secondary)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Whisper \(option.title)").font(.headline)
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
-                    if typeSize.isAccessibilitySize {
-                        Text(option.downloadSize).font(.caption.weight(.medium))
-                    }
-                }
-                Spacer(minLength: 0)
-                if !typeSize.isAccessibilitySize {
-                    Text(option.downloadSize).font(.caption.weight(.medium)).fixedSize()
-                }
+    private var modelChoices: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if session.phase == .ready {
+                Text("Sprachmodell").font(.headline).accessibilityAddTraits(.isHeader)
             }
-            .padding(15)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
-            .overlay(RoundedRectangle(cornerRadius: 18).stroke(active ? accent : .clear, lineWidth: 1.8))
-        }.buttonStyle(.plain).accessibilityAddTraits(active ? .isSelected : [])
+            ForEach(WhisperModel.allCases) { option in
+                let active = session.phase == .ready && session.model == option
+                Button {
+                    session.choose(option)
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: active ? "checkmark.circle.fill" : "circle")
+                            .font(.title2).foregroundStyle(active ? accent : .secondary)
+                            .accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Whisper \(option.title)").font(.headline)
+                            Text(option.detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(15)
+                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 18))
+                    .overlay(RoundedRectangle(cornerRadius: 18).stroke(active ? accent : .clear, lineWidth: 1.8))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(active ? .isSelected : [])
+            }
+            if session.phase == .ready {
+                Text("Beide Modelle sind in der App enthalten und funktionieren offline.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
     }
 
     @ViewBuilder private var recording: some View {
@@ -298,7 +280,7 @@ struct DictationView: View {
                         session.choose($0)
                     })) {
                         ForEach(WhisperModel.allCases) {
-                            Text("\($0.title) · \($0.downloadSize)").tag($0)
+                            Text($0.title).tag($0)
                         }
                     }.disabled(!session.canChangeModels)
                     if !session.canChangeModels {
@@ -307,14 +289,8 @@ struct DictationView: View {
                     }
                 }
                 Section("Datenschutz") {
-                    Text("Klarzeile verarbeitet deine Stimme auf dem iPhone. Es werden keine Audiodateien gespeichert. Beim Kopieren können andere Apps den Text aus der Zwischenablage lesen. Teilen übergibt ihn an die gewählte App.")
+                    Text("Klarzeile verarbeitet deine Stimme direkt auf dem iPhone. Die Spracherkennung funktioniert offline. Es werden keine Audiodateien gespeichert. Beim Kopieren können andere Apps den Text aus der Zwischenablage lesen. Teilen übergibt ihn an die gewählte App.")
                     Link("Datenschutzerklärung", destination: privacyURL)
-                    Link("Datenschutz bei Hugging Face", destination: URL(string: "https://huggingface.co/privacy")!)
-                    Button("Alle Modelle löschen", role: .destructive) { confirmModels = true }
-                        .disabled(!session.canChangeModels)
-                        .confirmationDialog("Beide Modelle und Sprachdaten entfernen?", isPresented: $confirmModels, titleVisibility: .visible) {
-                            Button("Modelle löschen", role: .destructive) { session.removeModels() }
-                        }
                 }
                 Section("Hilfe") {
                     Link("Hilfe und Support", destination: supportURL)

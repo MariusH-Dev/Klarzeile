@@ -21,6 +21,7 @@ build_settings=()
 case "$variant" in
     direct) ;;
     store)
+        python3 "$project_root/Scripts/prepare-models.py" --mac
         app_root="$project_root/.build/store/Klarzeile.app"
         build_settings+=('SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) KLARZEILE_STORE')
         ;;
@@ -77,6 +78,16 @@ fi
 for bundle in "$build_root"/*.bundle(N); do
     /usr/bin/ditto "$bundle" "$app_root/Contents/Resources/${bundle:t}"
 done
+
+if [[ "$variant" == store ]]; then
+    resources="$app_root/Contents/Resources"
+    for group in Shared Mac; do
+        /usr/bin/ditto --noextattr --norsrc "$project_root/.build/BundledModels/$group/Models" "$resources/Models"
+        /usr/bin/ditto "$project_root/Assets/ModelLicenses/$group" "$resources/ModelLicenses/$group"
+    done
+    # Ensure all users of the installed app can read its bundled weights.
+    /bin/chmod -R a+rX "$resources/Models"
+fi
 
 licenses_root="$app_root/Contents/Resources/ThirdPartyLicenses"
 /bin/mkdir -p "$licenses_root"

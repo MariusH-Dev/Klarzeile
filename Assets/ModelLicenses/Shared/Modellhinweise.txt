@@ -1,0 +1,40 @@
+Klarzeile · Modellquellen und Lizenzen für iPhone und Mac
+
+Klarzeile enthält die mehrsprachigen Whisper-Modelle Tiny und Small. Die
+App übernimmt die ausgewählten Dateien unverändert aus den unten verlinkten
+Versionen. Die Links führen zu den Quellen der jeweiligen Dateien.
+
+Spracherkennung mit Whisper
+
+OpenAI hat Whisper entwickelt und die ursprünglichen Modellgewichte unter
+der MIT-Lizenz veröffentlicht. Argmax stellt die für Core ML konvertierten
+Modelle im Repository whisperkit-coreml ebenfalls unter der MIT-Lizenz bereit.
+
+    openai_whisper-tiny
+    openai_whisper-small
+
+https://github.com/openai/whisper/tree/86098128c0b4f24f0e2aa2994de830614b474227
+https://huggingface.co/argmaxinc/whisperkit-coreml/tree/0f63a7800b00dd0226abd051b906c246e1907482
+
+Tokenizer und Konfiguration
+
+Die Dateien config.json, tokenizer.json und tokenizer_config.json stammen
+für die jeweilige Modellgröße aus den folgenden OpenAI-Repositories.
+Beide Modellkarten weisen die Apache License, Version 2.0 aus.
+
+https://huggingface.co/openai/whisper-tiny/tree/169d4a4341b33bc18d8881c4b69c2e104e1cc0af
+https://huggingface.co/openai/whisper-small/tree/973afd24965f72e36ca33b3055d56a652f456b4d
+
+Beigefügte Lizenztexte
+
+OpenAI-Whisper-MIT.txt
+Copyright (c) 2022 OpenAI
+https://github.com/openai/whisper/blob/86098128c0b4f24f0e2aa2994de830614b474227/LICENSE
+
+Argmax-MIT.txt
+Copyright (c) 2024 argmax, inc.
+https://github.com/argmaxinc/argmax-oss-swift/blob/a2e6e622cb6d26dda8df9f3182bd72575432e655/LICENSE
+
+Apache-2.0.txt
+Apache License, Version 2.0, January 2004
+https://www.apache.org/licenses/LICENSE-2.0.txt

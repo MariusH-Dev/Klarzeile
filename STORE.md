@@ -11,7 +11,13 @@ open .build/store/Klarzeile.app
 
 Die [App Sandbox](https://developer.apple.com/documentation/security/protecting-user-data-with-app-sandbox) schränkt die Steuerung anderer Apps ein. Der Store-Build lässt die Bedienungshilfen und simulierte Tastendrücke beim Kompilieren weg. Er kopiert das fertige Diktat auf diesem Mac in die Zwischenablage. Mit ⌘V fügt der Nutzer es selbst ein. Die [Direktversion](RELEASING.md) unterstützt zusätzlich automatisches Einfügen.
 
-Beide Varianten verwenden `dev.marius.klarzeile`. Teste sie einzeln, damit Kurzbefehle und Anmeldeobjekte eindeutig bleiben. Der Store-Build verwendet einen eigenen Sandbox-Container für seine Modelle. Die lokale Testsignatur reicht für den Upload nicht aus.
+Beide Varianten verwenden `dev.marius.klarzeile`. Teste sie einzeln, damit Kurzbefehle und Anmeldeobjekte eindeutig bleiben. Der Store-Build enthält alle Modelle als schreibgeschützte Ressourcen und hat keine Berechtigung für ausgehende Netzwerkverbindungen. Die lokale Testsignatur reicht für den Upload nicht aus.
+
+## Mitgelieferte Modelle
+
+`make store` lädt fehlende Dateien einmalig auf dem Build-Mac. Die Python-3-Routine [prepare-models.py](Scripts/prepare-models.py) prüft Größe und Objektkennung jeder Datei gegen [Models.lock.json](Configuration/Models.lock.json). Für LFS-Dateien gilt SHA-256, für reguläre Git-Dateien die Git-Blob-ID. Die Auswahl ist auf feste Revisionen beschränkt. Im Repository liegen nur die Dateiliste und die [Lizenzhinweise](Assets/ModelLicenses). Die Binärdateien landen unter `.build/BundledModels`.
+
+`Shared` umfasst Tiny, Small und die jeweiligen Tokenizer. Die iPhone-App verwendet nur diese Dateien. Der Mac ergänzt Large v3 Turbo und Gemma 4 E2B, insgesamt rund 4,8 GB. Mit `python3 Scripts/prepare-models.py --mac --verify-only` kannst du die lokalen Build-Dateien offline prüfen. Das Archivskript kontrolliert außerdem die fertige App und lehnt zusätzliche Dateien in den Modellverzeichnissen ab.
 
 ## Archiv und automatische Signatur mit Xcode
 
@@ -49,6 +55,6 @@ Das Skript prüft die Profilzuordnung, signiert eine Kopie der App und erstellt 
 ## Vor der Freigabe
 
 - [ ] Auf einem Apple-Silicon-Mac mit frischem Benutzerkonto und über TestFlight prüfen. Mikrofon erst ablehnen, dann freigeben. Kurzbefehl, Anmeldestart, Aufnahme und Einfügen mit ⌘V testen. Es darf keine Abfrage zu Bedienungshilfen erscheinen.
-- [ ] Whisper und optional Gemma vollständig laden, offline neu starten und ein Diktat sofort nach dem Start prüfen. Downloadabbruch, erneuten Versuch und beschädigten Modellcache testen. Die Testversion muss alle zur Prüfung vorgesehenen Funktionen bereits enthalten.
+- [ ] Die App erstmals ohne Netzwerk starten. Mit allen drei Whisper-Modellen und optional mit Gemma diktieren. Den Wechsel zwischen den Modellen und den Neustart prüfen. Die Testversion muss alle zur Prüfung vorgesehenen Funktionen bereits enthalten.
 - [ ] Datenschutzerklärung einschließlich Betreiber und vertraulicher Kontaktmöglichkeit vervollständigen. [Datenschutzlink](PRIVACY.md) im Browser ohne Anmeldung und in der App prüfen. Für App Store Connect die Datenangaben, das [Privacy-Manifest](Configuration/PrivacyInfo.xcprivacy) und die eingebundenen Pakete anhand des finalen Builds abgleichen.
-- [ ] Support-URL, Screenshots der Store-Version, Beschreibung, Altersfreigabe, Exportfragen und Rechte an Modellen und Lizenzen prüfen. In den Review-Hinweisen Menüleiste, erforderlichen Modelldownload, optionale Textverbesserung und manuelles Einfügen erklären. Maßgeblich sind [Apples Prüfrichtlinien](https://developer.apple.com/app-store/review/guidelines/), insbesondere 2.4.5 und 5.1.1.
+- [ ] Support-URL, Screenshots der Store-Version, Beschreibung, Altersfreigabe, Exportfragen und Rechte an Modellen und Lizenzen prüfen. In den Review-Hinweisen Menüleiste, mitgelieferte Modelle, optionale Textverbesserung und manuelles Einfügen erklären. Maßgeblich sind [Apples Prüfrichtlinien](https://developer.apple.com/app-store/review/guidelines/), insbesondere 2.4.5 und 5.1.1.

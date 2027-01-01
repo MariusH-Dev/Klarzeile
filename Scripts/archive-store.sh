@@ -60,6 +60,10 @@ executable="$app/Contents/MacOS/Klarzeile"
 /usr/bin/codesign -d --xml --entitlements - "$app" >"$stage/entitlements.plist" 2>/dev/null
 [[ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$stage/entitlements.plist")" == true ]] || \
     fail "The app is not sandboxed. Run make store."
+if /usr/libexec/PlistBuddy -c 'Print :com.apple.security.network.client' "$stage/entitlements.plist" >/dev/null 2>&1; then
+    fail "Unexpected outgoing network entitlement in the offline Store build."
+fi
+python3 "$root/Scripts/prepare-models.py" --mac --check-bundle "$resources/Models"
 /usr/bin/cmp -s "$root/Configuration/Info.plist" "$info" || fail "Stale Info.plist. Run make store."
 /usr/bin/cmp -s "$root/Configuration/PrivacyInfo.xcprivacy" "$resources/PrivacyInfo.xcprivacy" || \
     fail "Missing or stale privacy manifest. Run make store."

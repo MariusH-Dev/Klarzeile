@@ -4,6 +4,7 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
 
+    #if !KLARZEILE_STORE
     @State private var removal: Removal?
     private enum Removal: Identifiable {
         case whisper(WhisperModel)
@@ -15,6 +16,8 @@ struct SettingsView: View {
             }
         }
     }
+
+    #endif
 
     var body: some View {
         @Bindable var model = model
@@ -34,6 +37,11 @@ struct SettingsView: View {
                         }
                         .disabled(model.phase.isBusy)
 
+                        #if KLARZEILE_STORE
+                        Text("Die Modelle sind in der App enthalten und funktionieren ab dem ersten Start offline.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        #else
                         if model.hasModelFiles {
                             Button("\(model.selectedModel.title) löschen", role: .destructive) {
                                 removal = .whisper(model.selectedModel)
@@ -46,6 +54,7 @@ struct SettingsView: View {
                             Button("Download abbrechen", action: model.cancelDownload)
                         }
 
+                        #endif
                         Picker("Sprache", selection: $model.language) {
                             ForEach(TranscriptionLanguage.allCases) { language in
                                 Text(language.title).tag(language)
@@ -69,6 +78,7 @@ struct SettingsView: View {
                         if model.enhancementEnabled {
                             EnhancementSettingsStatus()
                         }
+                        #if !KLARZEILE_STORE
                         if model.enhancement.hasLocalFiles {
                             Button("Gemma 4 löschen", role: .destructive) { removal = .gemma }
                                 .disabled(!model.enhancement.canDeleteModel || model.phase.isBusy)
@@ -76,6 +86,7 @@ struct SettingsView: View {
                         if let error = model.enhancement.deletionError {
                             Text(error).font(.caption).foregroundStyle(.orange)
                         }
+                        #endif
                     }
 
                     Section("Kurzbefehl") {
@@ -156,6 +167,7 @@ struct SettingsView: View {
                 .padding()
             }
         }
+        #if !KLARZEILE_STORE
         .alert(item: $removal) { item in
             Alert(title: Text("\(item.id) löschen?"),
                   message: Text("Die lokalen Modelldateien werden entfernt. Für eine erneute Nutzung ist ein Download erforderlich."),
@@ -169,6 +181,7 @@ struct SettingsView: View {
                       }
                   }, secondaryButton: .cancel(Text("Abbrechen")))
         }
+        #endif
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             model.refreshPermissions()
         }
@@ -187,9 +200,14 @@ private struct EnhancementSettingsStatus: View {
     var body: some View {
         switch model.enhancement.phase {
         case .notInstalled:
+            #if KLARZEILE_STORE
+            Text("Gemma ist nicht verfügbar. Installiere Klarzeile erneut oder deaktiviere die Textverbesserung.")
+                .foregroundStyle(.orange)
+            #else
             Button("Gemma 4 laden (ca. 3,6 GB)", systemImage: "arrow.down.circle") {
                 model.enhancement.prepare(allowDownload: true)
             }
+            #endif
         case let .downloading(progress):
             Button("Download abbrechen", action: model.enhancement.cancelDownload)
             LabeledContent("Gemma 4 wird geladen") {
@@ -210,9 +228,13 @@ private struct EnhancementSettingsStatus: View {
                 Text(message)
                     .font(.caption)
                     .foregroundStyle(.orange)
+                #if KLARZEILE_STORE
+                Button("Erneut versuchen") { model.enhancement.prepare() }
+                #else
                 Button("Erneut laden (ca. 3,6 GB)") {
                     model.enhancement.prepare(allowDownload: true)
                 }
+                #endif
             }
         }
     }

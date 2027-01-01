@@ -72,6 +72,7 @@ jobs:
         run: |
           make app
           make store
+          python3 Scripts/prepare-models.py --mac --check-bundle .build/store/Klarzeile.app/Contents/Resources/Models
           git diff --exit-code -- Package.resolved
           for app in .build/Klarzeile.app .build/store/Klarzeile.app; do
             plutil -lint "$app/Contents/Info.plist"
@@ -88,12 +89,18 @@ jobs:
           codesign -d --entitlements - --xml .build/store/Klarzeile.app > "$RUNNER_TEMP/store.plist"
           test "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.app-sandbox' "$RUNNER_TEMP/store.plist")" = true
 
+          if /usr/libexec/PlistBuddy -c 'Print :com.apple.security.network.client' "$RUNNER_TEMP/store.plist" 2>/dev/null; then
+            echo "::error::Offline Store apps must not have a network client entitlement"
+            exit 1
+          fi
+
       - name: Build iPhone release with the shared transcription code
         run: |
           xcodebuild build -project iOS/Klarzeile.xcodeproj -scheme Klarzeile \
             -configuration Release -destination 'generic/platform=iOS' \
             -derivedDataPath "$RUNNER_TEMP/iOS" -disableAutomaticPackageResolution \
             CODE_SIGNING_ALLOWED=NO -quiet
+          python3 Scripts/prepare-models.py --check-bundle "$RUNNER_TEMP/iOS/Build/Products/Release-iphoneos/Klarzeile.app/Models"
           git diff --exit-code -- iOS/Klarzeile.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved
 
       - name: Package ad-hoc builds and checksums
