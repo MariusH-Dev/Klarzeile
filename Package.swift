@@ -24,7 +24,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/huggingface/swift-huggingface.git",
-            from: "0.13.0"
+            from: "1.0.3"
         ),
         .package(
             url: "https://github.com/huggingface/swift-transformers.git",

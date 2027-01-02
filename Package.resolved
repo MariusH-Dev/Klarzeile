@@ -1,5 +1,5 @@
 {
-  "originHash" : "52fb60067925199ad9b7b489ae35225b00d5aa47a6bb213e4f58969cc852498f",
+  "originHash" : "39603bad0f6791ea2e81008f6e4383f6eb57cd40e5c1617f486b4e964ebff904",
   "pins" : [
     {
       "identity" : "argmax-oss-swift",
@@ -87,8 +87,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/huggingface/swift-huggingface.git",
       "state" : {
-        "revision" : "f0a0cb43cb1b402d2bbf6fb10d8981328c449c48",
-        "version" : "0.13.0"
+        "revision" : "8a7e49cd3b2f2b2396155a9109f20ced07dca741",
+        "version" : "1.0.3"
       }
     },
     {
